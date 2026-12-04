@@ -19,6 +19,7 @@ import {
   onDeliveryBroadcastWithdrawn,
 } from "@/core/services/orderSocket";
 import { createSocketTokenReader } from "@core/utils/authStorage";
+import { useAuth } from "@core/context/AuthContext";
 import { STORAGE_KEYS } from "@core/utils/storage";
 
 const Notifications = () => {
@@ -40,6 +41,10 @@ const Notifications = () => {
     }
   };
 
+  const { user } = useAuth();
+  const userIdRef = React.useRef(null);
+  userIdRef.current = user?._id || user?.id || null;
+
   useEffect(() => {
     fetchNotifications();
   }, []);
@@ -50,6 +55,10 @@ const Notifications = () => {
     return onDeliveryBroadcastWithdrawn(getToken, (payload) => {
       const orderId = payload?.orderId;
       if (!orderId) return;
+      // The same rider accepting on another phone keeps their own request
+      // record; only other riders' copies are removed.
+      const myId = String(userIdRef.current || "");
+      if (payload?.acceptedByYou || (myId && String(payload?.winnerDeliveryId || "") === myId)) return;
       setNotifications((current) =>
         current.filter((notification) => notification?.data?.orderId !== orderId),
       );

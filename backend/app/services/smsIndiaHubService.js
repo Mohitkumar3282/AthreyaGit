@@ -1,4 +1,5 @@
 import axios from "axios";
+import logger from "./logger.js";
 import { buildMessage, toIndianNumber } from "../utils/smsHelpers.js";
 
 const SMS_INDIA_SUCCESS_CODE = "000";
@@ -121,7 +122,9 @@ export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
 
   // Newer SMS India Hub API (/api/mt/SendSMS). Templates added in recent panels
   // are only matched through this endpoint; the legacy pushsms.aspx returns 006.
-  const response = isSendSmsApi(config.url)
+  let response;
+  try {
+  response = isSendSmsApi(config.url)
     ? await axios.get(config.url, {
         params: {
           APIKey: config.apiKey,
@@ -162,6 +165,26 @@ export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
     },
     timeout: config.timeoutMs,
   });
+  } catch (httpError) {
+    // The provider could not be reached or answered with an HTTP error
+    // (e.g. 404 when its gateway host is down). Don't leak axios' raw
+    // "Request failed with status code 404" to the user — log the real
+    // cause and return a clear, retryable message.
+    logger.error("SMS India Hub request failed", {
+      scope: "sms",
+      url: config.url,
+      httpStatus: httpError.response?.status || null,
+      code: httpError.code || null,
+      error: httpError.message,
+    });
+    const error = new Error(
+      "We couldn't send the OTP SMS right now — the SMS service is unavailable. Please try again in a few minutes.",
+    );
+    error.statusCode = 503;
+    error.code = "SMS_PROVIDER_UNAVAILABLE";
+    error.providerHttpStatus = httpError.response?.status || null;
+    throw error;
+  }
 
   const body = response.data;
   const inlineErrorCode = body && typeof body === "object" ? body.ErrorCode : null;

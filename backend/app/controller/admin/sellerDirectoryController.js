@@ -209,8 +209,9 @@ export const updateSellerByAdmin = async (req, res) => {
     seller.isOpen = getShopStatus(seller).isOpen;
 
     const updatedSeller = await seller.save();
-    if (updateData.storeTimings !== undefined) {
-      // Shop lists are cached; refresh them so the new hours apply right away.
+    if (updateData.storeTimings !== undefined || updateData.isActive !== undefined) {
+      // Shop lists are cached; refresh them so new hours / activation apply
+      // to customers right away.
       await Promise.allSettled([
         delPattern(buildKey("sellers", "nearby_all", "*")),
         delPattern(buildKey("sellers", "all_active_all")),

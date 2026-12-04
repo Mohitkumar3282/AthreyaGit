@@ -110,7 +110,7 @@ export const signupDelivery = async (req, res) => {
 
         return handleResponse(res, 200, "OTP sent successfully");
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };
 
@@ -154,7 +154,7 @@ export const loginDelivery = async (req, res) => {
 
         return handleResponse(res, 200, "OTP sent successfully");
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };
 
@@ -213,7 +213,7 @@ export const verifyDeliveryOTP = async (req, res) => {
             isVerified: true,
         });
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };
 
@@ -228,7 +228,7 @@ export const getDeliveryProfile = async (req, res) => {
         }
         return handleResponse(res, 200, "Profile fetched successfully", delivery);
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };
 
@@ -306,7 +306,7 @@ export const updateDeliveryProfile = async (req, res) => {
 
         return handleResponse(res, 200, "Profile updated successfully", delivery);
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };
 
@@ -317,6 +317,6 @@ export const deleteMyDeliveryAccount = async (req, res) => {
         if (!result.ok) return handleResponse(res, result.status, result.message);
         return handleResponse(res, 200, "Your account has been deleted");
     } catch (error) {
-        return handleResponse(res, 500, error.message);
+        return handleResponse(res, error.statusCode || 500, error.message);
     }
 };

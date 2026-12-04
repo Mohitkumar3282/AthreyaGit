@@ -46,6 +46,10 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     const [user, setUser] = useState(null);
+    // Which portal the loaded `user` belongs to. While it differs from the
+    // active portal (just switched seller <-> customer, etc.) the profile is
+    // still loading — guards must wait instead of judging a stale user.
+    const [userRole, setUserRole] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
     const token = authData[currentRole];
     const isAuthenticated = !!token;
@@ -113,8 +117,28 @@ export const AuthProvider = ({ children }) => {
                 });
         }, 0);
 
+        // The app (especially the installed rider/seller app) can stay open
+        // for days. Each time it comes back to the screen, re-send the push
+        // token if the last registration is older than 30 min, so a token the
+        // phone rotated — or the server switched off — starts working again.
+        const refreshOnResume = () => {
+            if (document.visibilityState !== 'visible' || cancelled) return;
+            import('@core/firebase/pushClient')
+                .then(async ({ ensureFcmTokenRegistered, hasRegisteredFcmToken }) => {
+                    if (cancelled || hasRegisteredFcmToken(currentRole)) return;
+                    const permission = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+                    if (permission !== 'granted' && !window.Flutter) return;
+                    await ensureFcmTokenRegistered({ role: currentRole, platform: 'web' });
+                })
+                .catch((error) => {
+                    console.warn('[push] Refresh on resume skipped:', error?.message || error);
+                });
+        };
+        document.addEventListener('visibilitychange', refreshOnResume);
+
         return () => {
             cancelled = true;
+            document.removeEventListener('visibilitychange', refreshOnResume);
             if (typeof cleanupDeferredRegistration === 'function') {
                 cleanupDeferredRegistration();
             }
@@ -136,10 +160,12 @@ export const AuthProvider = ({ children }) => {
                     // Preserve stored tokens on request failures; only manual logout clears auth storage.
                     setUser(null);
                 } finally {
+                    setUserRole(currentRole);
                     setIsLoading(false);
                 }
             } else {
                 setUser(null);
+                setUserRole(currentRole);
                 setIsLoading(false);
             }
         };
@@ -164,6 +190,7 @@ export const AuthProvider = ({ children }) => {
 
             setAuthData(prev => ({ ...prev, [role]: userData.token }));
             setUser(userData); // Set full data initially
+            setUserRole(role);
         } else {
             console.error('Invalid role or missing token for login:', role);
         }
@@ -227,18 +254,19 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
+    const profileForOtherRole = Boolean(token) && userRole !== currentRole;
     const value = useMemo(() => ({
-        user,
+        user: profileForOtherRole ? null : user,
         token,
         role: currentRole,
         isAuthenticated,
-        isLoading,
+        isLoading: isLoading || profileForOtherRole,
         authData,
         login,
         logout,
         refreshUser
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [user, token, currentRole, isAuthenticated, isLoading, authData]);
+    }), [user, token, currentRole, isAuthenticated, isLoading, authData, profileForOtherRole]);
 
     return (
         <AuthContext.Provider value={value}>

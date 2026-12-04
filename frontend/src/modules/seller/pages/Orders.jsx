@@ -36,9 +36,15 @@ import { Loader2 } from 'lucide-react';
 import Pagination from '@shared/components/ui/Pagination';
 import { DatePicker } from "@/components/ui/date-picker";
 import { getOrderStatusVariant } from '../components/orders';
+import { useSellerOrders } from '../context/SellerOrdersContext';
+import { getOrderSocket, onOrderStatusUpdate, onSellerOrderNew } from '@/core/services/orderSocket';
+import { createSocketTokenReader } from '@core/utils/authStorage';
+import { STORAGE_KEYS } from '@core/utils/storage';
 
 
 const Orders = () => {
+    // Shared seller order state in the layout (drives the new-order bell).
+    const { refreshOrders: refreshSellerAlerts } = useSellerOrders();
     const [orders, setOrders] = useState([]);
     const [summary, setSummary] = useState({
         totalOrders: 0,
@@ -84,6 +90,31 @@ const Orders = () => {
             default: return undefined;
         }
     };
+
+    // Live updates: the server sends every status change of this shop's
+    // orders to all devices the shop is logged in on, so an order accepted on
+    // another phone shows as accepted here too (no manual refresh needed).
+    const liveRefreshRef = useRef(null);
+    liveRefreshRef.current = () => fetchOrders(page, false);
+    useEffect(() => {
+        const getToken = createSocketTokenReader(STORAGE_KEYS.AUTH_SELLER);
+        getOrderSocket(getToken);
+        let timer = null;
+        const refresh = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                timer = null;
+                if (hasMountedRef.current && liveRefreshRef.current) liveRefreshRef.current();
+            }, 400);
+        };
+        const offStatus = onOrderStatusUpdate(getToken, refresh);
+        const offNew = onSellerOrderNew(getToken, refresh);
+        return () => {
+            if (timer) clearTimeout(timer);
+            offStatus();
+            offNew();
+        };
+    }, []);
 
     // Subsequent changes (page, date filters, activeTab): update data without full page "refresh"
     useEffect(() => {
@@ -235,6 +266,8 @@ const Orders = () => {
             await sellerApi.updateOrderStatus(orderId, payload);
             showToast(`Order status updated to ${newStatus}`, "success");
             fetchOrders(); // Refresh orders
+            // Accepting here must also stop the new-order bell / popup.
+            if (typeof refreshSellerAlerts === 'function') refreshSellerAlerts();
             if (selectedOrder && selectedOrder.id === orderId) {
                 setSelectedOrder({ ...selectedOrder, status: newStatus });
             }
@@ -475,44 +508,49 @@ const Orders = () => {
                                             exit={{ opacity: 0, scale: 0.95 }}
                                             className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm active:bg-slate-50/50"
                                         >
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div className="min-w-0 flex-1" onClick={() => handleViewDetails(order)}>
-                                                    <p className="text-xs font-black text-slate-900 truncate">#{order.id}</p>
-                                                    <p className="text-xs font-semibold text-slate-600 mt-0.5 flex items-center gap-1">
-                                                        <HiOutlineCalendarDays className="h-3 w-3 shrink-0" />
-                                                        {order.date} • {order.time}
-                                                    </p>
-                                                    <p className="text-xs font-semibold text-slate-600 mt-2">{order.items.length} items</p>
-                                                </div>
-                                                <div className="flex flex-col items-end gap-2 shrink-0">
-                                                    <Badge variant={getStatusColor(order.status)} className="text-[10px] font-black uppercase px-2 py-0">
-                                                        {order.status}
-                                                    </Badge>
-                                                    <select
-                                                        value={order.status}
-                                                        onChange={(e) => handleStatusUpdate(order.id, e.target.value)}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                        className={cn(
-                                                            "w-full min-w-[100px] text-[10px] pl-2 pr-6 py-1.5 rounded-lg font-black uppercase cursor-pointer appearance-none border outline-none",
-                                                            order.status === 'pending' ? "bg-amber-100 text-amber-700" :
-                                                                order.status === 'delivered' ? "bg-brand-100 text-brand-700" :
-                                                                    order.status === 'cancelled' ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-700"
-                                                        )}
-                                                    >
-                                                        <option value="pending">Pending</option>
-                                                        <option value="confirmed">Confirmed</option>
-                                                        <option value="packed">Packed</option>
-                                                        <option value="out_for_delivery" disabled>Out</option>
-                                                        <option value="delivered" disabled>Delivered (rider + OTP)</option>
-                                                        <option value="cancelled">Cancelled</option>
-                                                    </select>
-                                                    <button
-                                                        onClick={() => handleViewDetails(order)}
-                                                        className="p-2 hover:bg-slate-100 rounded-lg text-slate-600"
-                                                    >
-                                                        <HiOutlineEye className="h-4 w-4" />
-                                                    </button>
-                                                </div>
+                                            {/* Phone card: id + status, date / items, then a
+                                                full-width status picker (selects are 16px on phones
+                                                to stop iOS zoom, so they need their own row). */}
+                                            <div className="flex items-start justify-between gap-3" onClick={() => handleViewDetails(order)}>
+                                                <p className="min-w-0 text-xs font-black text-slate-900 break-all">#{order.id}</p>
+                                                <Badge variant={getStatusColor(order.status)} className="shrink-0 text-[10px] font-black uppercase px-2 py-0">
+                                                    {order.status}
+                                                </Badge>
+                                            </div>
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-600" onClick={() => handleViewDetails(order)}>
+                                                <span className="flex items-center gap-1">
+                                                    <HiOutlineCalendarDays className="h-3 w-3 shrink-0" />
+                                                    {order.date} • {order.time}
+                                                </span>
+                                                <span>{order.items.length} {order.items.length === 1 ? 'item' : 'items'}</span>
+                                            </div>
+                                            <div className="mt-3 flex items-center gap-2">
+                                                <select
+                                                    value={order.status}
+                                                    onChange={(e) => handleStatusUpdate(order.id, e.target.value)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    aria-label="Change order status"
+                                                    className={cn(
+                                                        "min-w-0 flex-1 pl-3 pr-3 py-2 rounded-xl font-bold cursor-pointer border outline-none",
+                                                        order.status === 'pending' ? "bg-amber-50 text-amber-700 border-amber-200" :
+                                                            order.status === 'delivered' ? "bg-brand-50 text-brand-700 border-brand-200" :
+                                                                order.status === 'cancelled' ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-slate-50 text-slate-700 border-slate-200"
+                                                    )}
+                                                >
+                                                    <option value="pending">Pending</option>
+                                                    <option value="confirmed">Confirmed</option>
+                                                    <option value="packed">Packed</option>
+                                                    <option value="out_for_delivery" disabled>Out for delivery (rider)</option>
+                                                    <option value="delivered" disabled>Delivered (rider + OTP)</option>
+                                                    <option value="cancelled">Cancelled</option>
+                                                </select>
+                                                <button
+                                                    onClick={() => handleViewDetails(order)}
+                                                    aria-label="View order details"
+                                                    className="shrink-0 p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                                >
+                                                    <HiOutlineEye className="h-4 w-4" />
+                                                </button>
                                             </div>
                                         </motion.div>
                                     ))}
@@ -669,7 +707,7 @@ const Orders = () => {
                     {/* Quick View Summary Modal */}
                     <AnimatePresence>
                         {isQuickViewModalOpen && (
-                            <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
+                            <div className="fixed inset-0 z-[300] flex items-center justify-center p-3 sm:p-4">
                                 <motion.div
                                     initial={{ opacity: 0 }}
                                     animate={{ opacity: 1 }}
@@ -726,7 +764,7 @@ const Orders = () => {
                     </AnimatePresence>
                     <AnimatePresence>
                         {isDetailsModalOpen && selectedOrder && (
-                            <div className="fixed inset-0 z-[100] flex items-stretch sm:items-center justify-center p-3 sm:p-6 lg:p-12">
+                            <div className="fixed inset-0 z-[300] flex items-stretch sm:items-center justify-center p-3 sm:p-6 lg:p-12">
                                 <motion.div
                                     initial={{ opacity: 0 }}
                                     animate={{ opacity: 1 }}
@@ -746,11 +784,11 @@ const Orders = () => {
                                             <div className="h-10 w-10 bg-slate-900 text-white rounded-xl flex items-center justify-center shadow-lg">
                                                 <HiOutlineTruck className="h-5 w-5" />
                                             </div>
-                                            <div>
+                                            <div className="min-w-0">
                                                 <h3 className="text-base font-black text-slate-900">Order Details</h3>
-                                                <div className="flex items-center space-x-2 mt-0.5">
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                                                     <Badge variant={getStatusColor(selectedOrder.status)} className="text-[10px] font-black uppercase tracking-widest px-1.5 py-0">{selectedOrder.status}</Badge>
-                                                    <span className="text-xs font-bold text-slate-600 uppercase tracking-widest">#{selectedOrder.id}</span>
+                                                    <span className="min-w-0 break-all text-xs font-bold text-slate-600 uppercase tracking-wide">#{selectedOrder.id}</span>
                                                 </div>
                                                 {(selectedOrder.date || selectedOrder.time) && (
                                                     <p className="text-[11px] font-bold text-slate-500 mt-1.5 flex items-center gap-1.5">

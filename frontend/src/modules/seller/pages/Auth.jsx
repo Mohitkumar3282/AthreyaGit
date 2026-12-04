@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@core/context/AuthContext";
@@ -54,9 +54,15 @@ const Auth = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [signupStep, setSignupStep] = useState(1);
   const [isMapOpen, setIsMapOpen] = useState(false);
-  const { login } = useAuth();
+  const { login, authData } = useAuth();
   const { settings } = useSettings();
   const navigate = useNavigate();
+
+  // Already logged in as a seller (e.g. came back here with the Back button):
+  // go to the dashboard instead of showing the login form again.
+  useEffect(() => {
+    if (authData?.seller) navigate("/seller", { replace: true });
+  }, [authData?.seller, navigate]);
   const appName = settings?.appName || "App";
   const logoUrl = settings?.logoUrl || "";
   const [verifications, setVerifications] = useState({
@@ -368,7 +374,9 @@ const Auth = () => {
           role: "seller",
         });
         toast.success("Welcome back, Partner!");
-        navigate("/seller");
+        // Replace the login page in history: Back on the dashboard must not
+        // land on the login form (it looked like the seller was logged out).
+        navigate("/seller", { replace: true });
       } else {
         setIsLogin(true);
         setSignupStep(1);

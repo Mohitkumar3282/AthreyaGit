@@ -65,6 +65,46 @@ export function emitOrderStatusUpdate(orderId, payload, customerId) {
   if (cid) {
     s.to(`customer:${cid}`).emit("order:status:update", body);
   }
+  // Also tell every device the shop is logged in on. Without this, when the
+  // seller accepted on one phone the other phones kept ringing / showing the
+  // order as new (they only learned of it on their next 15 s poll, or never
+  // if the order was handled by a device that was not polling).
+  emitStatusToSellerRoom(orderId, body);
+}
+
+// orderId -> sellerId, so a status burst for one order costs one lookup.
+const sellerIdByOrderId = new Map();
+const SELLER_ID_CACHE_MAX = 2000;
+
+async function lookupSellerIdForOrder(orderId) {
+  const key = String(orderId);
+  if (sellerIdByOrderId.has(key)) return sellerIdByOrderId.get(key);
+  let sellerId = null;
+  try {
+    const Order = mongoose.models.Order;
+    if (!Order) return null;
+    const doc = await Order.findOne({ orderId: key }).select("seller").lean();
+    sellerId = doc?.seller ? String(doc.seller) : null;
+  } catch {
+    return null;
+  }
+  if (sellerIdByOrderId.size >= SELLER_ID_CACHE_MAX) {
+    // Drop the oldest entry (Map keeps insertion order).
+    sellerIdByOrderId.delete(sellerIdByOrderId.keys().next().value);
+  }
+  sellerIdByOrderId.set(key, sellerId);
+  return sellerId;
+}
+
+function emitStatusToSellerRoom(orderId, body) {
+  if (!orderId) return;
+  lookupSellerIdForOrder(orderId)
+    .then((sellerId) => {
+      if (!sellerId) return;
+      const s = getIo();
+      if (s) s.to(`seller:${sellerId}`).emit("order:status:update", body);
+    })
+    .catch(() => {});
 }
 
 export function emitToSeller(sellerId, { event, payload }) {
@@ -276,6 +316,18 @@ export async function retractDeliveryBroadcastForOrder(orderId, winnerDeliveryId
     winnerId && mongoose.Types.ObjectId.isValid(winnerId)
       ? new mongoose.Types.ObjectId(winnerId)
       : null;
+
+  // The winning rider may be logged in on more than one phone. Tell all of
+  // them too (flagged as theirs), so the request popup closes on the other
+  // phones and they show the order as accepted instead of still ringing.
+  if (s && winnerId) {
+    s.to(`delivery:${winnerId}`).emit("delivery:broadcast:withdrawn", {
+      orderId,
+      winnerDeliveryId: winnerId,
+      acceptedByYou: true,
+      at: new Date().toISOString(),
+    });
+  }
 
   try {
     const query = {

@@ -80,7 +80,7 @@ const Earnings = () => {
           <h2 className="text-xl font-semibold text-gray-800 hidden md:block">
             Earnings Overview
           </h2>
-          <div className="flex space-x-3">
+          <div className="flex w-full md:w-auto gap-3">
             <Button
               onClick={() => {
                 const ledger = Array.isArray(data?.ledger) ? data.ledger : [];
@@ -109,13 +109,13 @@ const Earnings = () => {
                 toast.success("Earnings report downloaded successfully!");
               }}
               variant="outline"
-              className="border-gray-200">
+              className="flex-1 md:flex-none border-gray-200">
               <Download className="mr-2 h-5 w-5" />
               Download Report
             </Button>
             <ShimmerButton
               onClick={() => navigate("/seller/withdrawals")}
-              className="px-6 py-2 rounded-xl text-sm font-bold text-white shadow-lg">
+              className="flex-1 md:flex-none px-4 md:px-6 py-2 rounded-xl text-sm font-bold text-white shadow-lg whitespace-nowrap">
               <span className="text-white">Withdraw Funds</span>
             </ShimmerButton>
           </div>
@@ -240,7 +240,7 @@ const Earnings = () => {
       {/* Withdrawal Modal */}
       <AnimatePresence>
         {isWithdrawModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}

@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import DashboardLayout from "@shared/layout/DashboardLayout";
 import { setActiveRole, ROLES } from "@core/auth/activeRoleStore";
+import useStayInPanelOnBack from "@core/hooks/useStayInPanelOnBack";
 import Orders from "../pages/Orders";
 import {
   HiOutlineSquares2X2,
@@ -64,6 +65,8 @@ const SellerRoutes = () => {
   useEffect(() => {
     setActiveRole(ROLES.SELLER);
   }, []);
+  // Back from the panel must not land on the customer login screen.
+  useStayInPanelOnBack("/seller", "/seller");
 
   return (
     <DashboardLayout navItems={navItems} title="Seller Panel">

@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import SellerOrdersContext from '@/modules/seller/context/SellerOrdersContext';
 import SellerEarningsContext, { defaultEarnings } from '@/modules/seller/context/SellerEarningsContext';
-import { getOrderSocket, onSellerOrderNew, onReturnDropOtp } from '@/core/services/orderSocket';
+import { getOrderSocket, onSellerOrderNew, onOrderStatusUpdate, onReturnDropOtp } from '@/core/services/orderSocket';
 import { createSocketTokenReader } from '@core/utils/authStorage';
 import { STORAGE_KEYS } from '@core/utils/storage';
 import orderAlertSound from '@/assets/sounds/order_alert.mp3';
@@ -71,6 +71,9 @@ const DashboardLayout = ({ children, navItems, title }) => {
     const newReturnAlertRef = useRef(null);
     const fetchOrdersRef = useRef(null);
     const isOrdersFetchInFlightRef = useRef(false);
+    // A refresh asked for while one is running must not be lost (it may carry
+    // the "accepted on another device" change) — run once more afterwards.
+    const ordersRefetchQueuedRef = useRef(false);
     const earningsFetchedRef = useRef(false);
     const orderRingtoneRef = useRef(null);
     const ringtoneRetryTimerRef = useRef(null);
@@ -138,6 +141,24 @@ const DashboardLayout = ({ children, navItems, title }) => {
         audio.currentTime = 0;
     };
 
+    // Remove the "New Order" phone notification for an order once it has been
+    // handled (it is shown with requireInteraction, so it stays otherwise).
+    const closeOrderSystemNotifications = (orderId) => {
+        if (!orderId || typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+        navigator.serviceWorker.ready
+            .then((reg) => reg?.getNotifications?.({ tag: String(orderId) }))
+            .then((list) => (list || []).forEach((n) => n.close()))
+            .catch(() => { });
+    };
+
+    // Stop ringing for an order that is no longer waiting for this seller.
+    const dismissOrderAlert = (orderId) => {
+        stopOrderRingtone();
+        newOrderAlertRef.current = null;
+        setNewOrderAlert(null);
+        closeOrderSystemNotifications(orderId);
+    };
+
     useEffect(() => {
         shownOrderIdsRef.current = shownOrderIds;
     }, [shownOrderIds]);
@@ -160,7 +181,10 @@ const DashboardLayout = ({ children, navItems, title }) => {
         setOrdersLoading(true);
 
         const fetchOrders = async () => {
-            if (isOrdersFetchInFlightRef.current) return;
+            if (isOrdersFetchInFlightRef.current) {
+                ordersRefetchQueuedRef.current = true;
+                return;
+            }
             isOrdersFetchInFlightRef.current = true;
             try {
                 const res = await sellerApi.getOrders();
@@ -174,6 +198,14 @@ const DashboardLayout = ({ children, navItems, title }) => {
                 setSellerOrders(allOrders);
 
                 const pendingOrders = allOrders.filter(isSellerAlertEligible);
+
+                // The ringing order was accepted / declined somewhere else
+                // (Orders page dropdown, order details, another device) or was
+                // cancelled / expired — stop the bell and close the popup.
+                const ringing = newOrderAlertRef.current;
+                if (ringing && !pendingOrders.some((o) => o.orderId === ringing.orderId)) {
+                    dismissOrderAlert(ringing.orderId);
+                }
 
                 if (isFirstLoadRef.current) {
                     const existingIds = new Set(pendingOrders.map((o) => o.orderId).filter(Boolean));
@@ -195,6 +227,10 @@ const DashboardLayout = ({ children, navItems, title }) => {
             } finally {
                 isOrdersFetchInFlightRef.current = false;
                 setOrdersLoading(false);
+                if (ordersRefetchQueuedRef.current) {
+                    ordersRefetchQueuedRef.current = false;
+                    setTimeout(() => fetchOrders(), 0);
+                }
             }
         };
 
@@ -253,8 +289,33 @@ const DashboardLayout = ({ children, navItems, title }) => {
         if (role !== 'seller') return undefined;
         const getToken = createSocketTokenReader(STORAGE_KEYS.AUTH_SELLER);
         getOrderSocket(getToken);
-        const unsubscribeSellerNew = onSellerOrderNew(getToken, () => {
-            if (fetchOrdersRef.current) fetchOrdersRef.current();
+        // Several events can arrive for one action — refresh once.
+        let refreshTimer = null;
+        const scheduleRefresh = () => {
+            if (refreshTimer) clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                refreshTimer = null;
+                if (fetchOrdersRef.current) fetchOrdersRef.current();
+            }, 300);
+        };
+        const unsubscribeSellerNew = onSellerOrderNew(getToken, scheduleRefresh);
+        // The server sends every status change of this shop's orders to all
+        // devices the shop is logged in on. If the ringing order was accepted
+        // (or declined / cancelled / expired) on another phone, stop ringing
+        // here at once; then refresh so the list shows it as accepted.
+        const unsubscribeStatus = onOrderStatusUpdate(getToken, (payload) => {
+            const ringing = newOrderAlertRef.current;
+            const id = payload?.orderId || payload?.order?.orderId;
+            const ws = String(payload?.workflowStatus || '').toUpperCase();
+            if (ringing && id && id === ringing.orderId && ws && ws !== 'SELLER_PENDING') {
+                dismissOrderAlert(id);
+                if (ws === 'CANCELLED') {
+                    toast.info(`Order #${id} was cancelled.`);
+                } else {
+                    toast.success(`Order #${id} was accepted on another device.`);
+                }
+            }
+            scheduleRefresh();
         });
 
         const unsubscribeDrop = onReturnDropOtp(getToken, (payload) => {
@@ -265,7 +326,9 @@ const DashboardLayout = ({ children, navItems, title }) => {
         });
 
         return () => {
+            if (refreshTimer) clearTimeout(refreshTimer);
             unsubscribeSellerNew();
+            unsubscribeStatus();
             unsubscribeDrop();
         };
     }, [role]);
@@ -325,6 +388,44 @@ const DashboardLayout = ({ children, navItems, title }) => {
         setIsSidebarOpen(false);
     }, [location.pathname]);
 
+    // Phones: seller tables become stacked cards (see .seller-panel table.rt-cards
+    // in index.css). Each cell gets its column heading as data-label so every
+    // value is shown with its name, instead of columns hiding off-screen.
+    useEffect(() => {
+        if (role !== 'seller' || typeof MutationObserver === 'undefined') return undefined;
+        const root = document.querySelector('.seller-panel main');
+        if (!root) return undefined;
+        const labelTables = () => {
+            root.querySelectorAll('table').forEach((table) => {
+                if (table.dataset.noCards === 'true') return;
+                const heads = [...table.querySelectorAll('thead th')].map((th) =>
+                    (th.innerText || th.textContent || '').replace(/\s+/g, ' ').trim());
+                if (!heads.length) return;
+                if (!table.classList.contains('rt-cards')) table.classList.add('rt-cards');
+                table.querySelectorAll('tbody tr').forEach((tr) => {
+                    let col = 0;
+                    [...tr.children].forEach((td) => {
+                        const label = heads[col] || '';
+                        if (td.getAttribute('data-label') !== label) td.setAttribute('data-label', label);
+                        col += Number(td.getAttribute('colspan') || 1);
+                    });
+                });
+            });
+        };
+        let scheduled = false;
+        const observer = new MutationObserver(() => {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                scheduled = false;
+                labelTables();
+            });
+        });
+        labelTables();
+        observer.observe(root, { childList: true, subtree: true });
+        return () => observer.disconnect();
+    }, [role]);
+
     // Timer: driven by server expiry (sellerPendingExpiresAt), not a local 60s from modal open
     useEffect(() => {
         if (!newOrderAlert) return undefined;
@@ -356,8 +457,8 @@ const DashboardLayout = ({ children, navItems, title }) => {
         try {
             await sellerApi.updateOrderStatus(orderId, { status: 'confirmed' });
             toast.success(`Order #${orderId} Accepted!`);
-            stopOrderRingtone();
-            setNewOrderAlert(null);
+            dismissOrderAlert(orderId);
+            if (fetchOrdersRef.current) fetchOrdersRef.current();
         } catch (error) {
             const msg =
                 error?.response?.data?.message ||
@@ -379,8 +480,7 @@ const DashboardLayout = ({ children, navItems, title }) => {
         try {
             await sellerApi.updateOrderStatus(orderId, { status: 'cancelled', reason: 'Declined by seller' });
             toast.error(`Order #${orderId} Declined`);
-            stopOrderRingtone();
-            setNewOrderAlert(null);
+            dismissOrderAlert(orderId);
         } catch (error) {
             const msg =
                 error?.response?.data?.message ||
@@ -390,7 +490,7 @@ const DashboardLayout = ({ children, navItems, title }) => {
     };
 
     return (
-        <div className="min-h-screen bg-white relative overflow-x-hidden admin-seller-panel">
+        <div className={cn("min-h-screen bg-white relative overflow-x-hidden admin-seller-panel", role === 'seller' && "seller-panel")}>
 
             <Sidebar
                 items={navItems}

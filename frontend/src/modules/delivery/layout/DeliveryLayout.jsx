@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { BellRing, MapPin } from "lucide-react";
 import { deliveryApi } from "../services/deliveryApi";
 import { useAuth } from "@core/context/AuthContext";
+import { useOwnToaster } from "@shared/components/ui/Toast";
 import {
   getOrderSocket,
   onDeliveryBroadcast,
@@ -77,6 +78,8 @@ const DeliveryLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  // This layout shows its own (top) toasts; hide the global bottom ones.
+  useOwnToaster();
   const { language } = useLanguage();
 
   const [activeOrder, setActiveOrder] = useState(null);
@@ -612,18 +615,44 @@ const DeliveryLayout = () => {
       const orderId = payload?.orderId;
       if (!orderId) return;
 
+      const myId = String(user?._id || user?.id || "");
+      const acceptedByMe =
+        Boolean(myId) && String(payload?.winnerDeliveryId || "") === myId;
+      const popupIsThisOrder = activeOrderRef.current?.id === orderId;
+
+      // This phone is the one accepting right now — its own accept flow
+      // closes the popup and opens the order; don't interfere.
+      if (acceptedByMe && popupIsThisOrder && acceptInFlightRef.current) return;
+
       shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
       markIncomingOrderHandled(orderId);
 
-      if (activeOrderRef.current?.id === orderId) {
+      if (popupIsThisOrder) {
         acceptInFlightRef.current = false;
         setIsAcceptingOrder(false);
         stopOrderRingtone();
         setActiveOrder(null);
-        toast.info("Another delivery partner accepted this order.");
+        if (acceptedByMe) {
+          // Same rider accepted on another phone: show it as accepted here.
+          toast.success("You accepted this order on another device.", {
+            duration: 8000,
+            action: {
+              label: "Open",
+              onClick: () => navigate(`/delivery/order-details/${orderId}`),
+            },
+          });
+        } else {
+          toast.info("Another delivery partner accepted this order.");
+        }
+      }
+      if (acceptedByMe && typeof window !== "undefined") {
+        // Let open pages (dashboard / order lists) reload their orders.
+        window.dispatchEvent(
+          new CustomEvent("delivery:orders:changed", { detail: { orderId } }),
+        );
       }
     });
-  }, [user?.isOnline]);
+  }, [user?.isOnline, user?._id, user?.id, navigate]);
 
   // Shop marked the order "Ready for Pickup" — surface it immediately so the
   // rider doesn't have to keep polling order details to know when to head in.

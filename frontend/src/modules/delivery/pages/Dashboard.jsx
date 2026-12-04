@@ -107,10 +107,18 @@ const Dashboard = () => {
       if (document.visibilityState === "visible") loadActive();
     };
     document.addEventListener("visibilitychange", onVisible);
+    // Accepted on another phone (or any request withdrawn): reload right away
+    // so this phone shows the accepted order without waiting 30 s.
+    const onOrdersChanged = () => {
+      loadActive();
+      fetchAvailableOrders();
+    };
+    window.addEventListener("delivery:orders:changed", onOrdersChanged);
     return () => {
       cancelled = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("delivery:orders:changed", onOrdersChanged);
     };
   }, []);
 

@@ -21,11 +21,12 @@ const Pagination = ({
     const end = Math.min(page * pageSize, total);
 
     return (
-        <div className={cn("flex items-center justify-between gap-4", compact && "gap-2", className)}>
-            <p className="ds-caption text-gray-500">
+        // Phones: "Showing x-y of n" on its own line, controls below it.
+        <div className={cn("flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4", compact && "sm:gap-2", className)}>
+            <p className="ds-caption text-gray-500 text-center sm:text-left">
                 Showing <span className="font-semibold text-gray-900">{start}-{end}</span> of {total}
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 sm:justify-end">
                 {onPageSizeChange && (
                     <select
                         value={pageSize}
@@ -45,7 +46,7 @@ const Pagination = ({
                     disabled={page <= 1 || loading}
                     onClick={() => onPageChange(page - 1)}
                     className={cn(
-                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest",
+                        "inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 sm:px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest",
                         "bg-gray-50 text-gray-600 border border-gray-100 hover:bg-gray-100",
                         "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-50"
                     )}
@@ -53,14 +54,14 @@ const Pagination = ({
                     <ChevronLeft className="h-3.5 w-3.5" />
                     Prev
                 </button>
-                <span className="px-3 text-[10px] font-semibold uppercase tracking-widest text-gray-500">
+                <span className="whitespace-nowrap px-1 sm:px-3 text-[10px] font-semibold uppercase tracking-widest text-gray-500">
                     Page {page} {totalPages > 0 && `of ${totalPages}`}
                 </span>
                 <button
                     disabled={page >= totalPages || loading}
                     onClick={() => onPageChange(page + 1)}
                     className={cn(
-                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest",
+                        "inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 sm:px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest",
                         "bg-gray-50 text-gray-600 border border-gray-100 hover:bg-gray-100",
                         "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-50"
                     )}

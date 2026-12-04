@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@core/context/AuthContext';
+import { backToPanelPath } from '@core/hooks/useStayInPanelOnBack';
 import { useSettings } from '@core/context/SettingsContext';
 import {
     Phone,
@@ -68,7 +69,14 @@ const CATEGORIES = [
 ];
 
 const CustomerAuth = () => {
-    const { pathname } = useLocation();
+    const location = useLocation();
+    const { pathname } = location;
+    // Page the customer tried to open before being sent here (home by default).
+    const fromLocation = location.state?.from;
+    const redirectTo =
+        fromLocation?.pathname && !/^\/(login|signup)\/?$/.test(fromLocation.pathname)
+            ? `${fromLocation.pathname}${fromLocation.search || ''}${fromLocation.hash || ''}`
+            : '/';
     // /signup opens the "Sign Up" tab, /login the "Login" tab. Both routes
     // share this component, so keep the tab in sync when the path changes.
     const [isLogin, setIsLogin] = useState(() => !/\/signup\/?$/.test(pathname));
@@ -79,7 +87,7 @@ const CustomerAuth = () => {
     const [showOtp, setShowOtp] = useState(false);
     const [timer, setTimer] = useState(0);
     const [carouselIndex, setCarouselIndex] = useState(0);
-    const { login } = useAuth();
+    const { login, authData } = useAuth();
     const { settings } = useSettings();
     const appName = settings?.appName || 'App';
     const logoUrl = settings?.logoUrl || LogoTransparent;
@@ -92,6 +100,22 @@ const CustomerAuth = () => {
     });
 
     const activeCategory = CATEGORIES[carouselIndex];
+
+    // Opened with the Back button straight from the seller / rider panel (the
+    // page was reloaded from scratch): go back to that panel instead of
+    // showing the customer login. A normal open or reload is not affected.
+    useEffect(() => {
+        const panelHome = backToPanelPath(authData);
+        if (panelHome) navigate(panelHome, { replace: true });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Already logged in as a customer: no need to show login / sign-up.
+    useEffect(() => {
+        if (authData?.customer) navigate(redirectTo, { replace: true });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [authData?.customer]);
+
 
     useEffect(() => {
         const interval = setInterval(() => {
@@ -149,7 +173,7 @@ const CustomerAuth = () => {
             const { token, customer } = response.data.result;
             login({ ...customer, token, role: 'customer' });
             toast.success('Successfully Logged In!');
-            navigate('/');
+            navigate(redirectTo, { replace: true });
         } catch (error) {
             const apiMessage = error?.response?.data?.message;
             toast.error(apiMessage || 'Invalid OTP');

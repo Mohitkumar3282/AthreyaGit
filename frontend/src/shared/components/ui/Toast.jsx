@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { toast } from 'sonner';
 
@@ -7,6 +7,10 @@ import { toast } from 'sonner';
 const ToastContext = createContext(undefined);
 
 export const ToastProvider = ({ children }) => {
+    // Layouts that mount their own <Toaster> (the rider app shows toasts at
+    // the top so they never cover its bottom slide buttons) hide this global
+    // one while mounted — otherwise every toast appeared twice.
+    const [ownToasterCount, setOwnToasterCount] = useState(0);
     const showToast = (message, type = 'info') => {
         switch (type) {
             case 'success':
@@ -27,9 +31,11 @@ export const ToastProvider = ({ children }) => {
 
 
     return (
-        <ToastContext.Provider value={{ showToast }}>
+        <ToastContext.Provider value={{ showToast, setOwnToasterCount }}>
             {children}
-            <Toaster position="bottom-right" richColors closeButton />
+            {ownToasterCount === 0 && (
+                <Toaster position="bottom-right" richColors closeButton />
+            )}
         </ToastContext.Provider>
     );
 };
@@ -40,3 +46,14 @@ export const useToast = () => {
     return context;
 };
 
+
+/** Call from a layout that renders its own <Toaster> to hide the global one. */
+export const useOwnToaster = () => {
+    const context = useContext(ToastContext);
+    const setCount = context?.setOwnToasterCount;
+    useEffect(() => {
+        if (!setCount) return undefined;
+        setCount((n) => n + 1);
+        return () => setCount((n) => Math.max(0, n - 1));
+    }, [setCount]);
+};

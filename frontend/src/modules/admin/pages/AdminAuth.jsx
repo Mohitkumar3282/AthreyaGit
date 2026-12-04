@@ -100,7 +100,7 @@ const AdminAuth = () => {
             login(authData);
 
             toast.success(isLogin ? 'Welcome back, Administrator.' : 'Administrator Account Created.');
-            navigate('/admin');
+            navigate('/admin', { replace: true });
         } catch (error) {
             console.error('Login error:', error);
             console.error('Error response:', error.response?.data);

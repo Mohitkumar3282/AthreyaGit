@@ -391,10 +391,15 @@ const CheckoutPage = () => {
         landmark: savedRecipient.landmark || "",
         city: savedRecipient.pincode ? `${savedRecipient.pincode}` : "",
         phone: savedRecipient.phone,
+        // Recipient's own pin when we could find it; else the selected area.
         location:
-          currentLocation?.latitude && currentLocation?.longitude
-            ? { lat: currentLocation.latitude, lng: currentLocation.longitude }
-            : undefined,
+          savedRecipient.location &&
+          Number.isFinite(savedRecipient.location.lat) &&
+          Number.isFinite(savedRecipient.location.lng)
+            ? { lat: savedRecipient.location.lat, lng: savedRecipient.location.lng }
+            : currentLocation?.latitude && currentLocation?.longitude
+              ? { lat: currentLocation.latitude, lng: currentLocation.longitude }
+              : undefined,
       };
     }
 
@@ -416,7 +421,7 @@ const CheckoutPage = () => {
     };
   };
 
-  const handleSaveRecipient = () => {
+  const handleSaveRecipient = async () => {
     if (
       !recipientData.completeAddress ||
       !recipientData.name ||
@@ -425,9 +430,42 @@ const CheckoutPage = () => {
       showToast("Please fill all required fields", "error");
       return;
     }
-    setSavedRecipient(recipientData);
+
+    // Ordering for someone else: the buyer may be in another city, so the
+    // recipient's map pin must come from the RECIPIENT's address — not from
+    // the buyer's own location. Use Google's match only when it found the
+    // exact building/street and it lies in the area the shop list was chosen
+    // for; otherwise fall back to the selected delivery area (as before).
+    let location = null;
+    try {
+      const query = [recipientData.completeAddress, recipientData.landmark, recipientData.pincode]
+        .filter(Boolean)
+        .join(", ");
+      const resp = await customerApi.geocodeAddress(query);
+      const loc = resp.data?.result?.location;
+      const types = resp.data?.result?.types || [];
+      const PRECISE_TYPES = [
+        "street_address", "premise", "subpremise", "establishment",
+        "point_of_interest", "plus_code", "intersection", "route",
+      ];
+      const precise = Array.isArray(types) && types.some((t) => PRECISE_TYPES.includes(t));
+      const areaLat = currentLocation?.latitude;
+      const areaLng = currentLocation?.longitude;
+      const nearArea =
+        Number.isFinite(areaLat) && Number.isFinite(areaLng) && loc
+          ? distanceKm(areaLat, areaLng, loc.lat, loc.lng) <= 10
+          : false;
+      if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) && precise && nearArea) {
+        location = { lat: loc.lat, lng: loc.lng };
+      }
+    } catch {
+      // Geocoding is a best-effort refinement — keep the area pin on failure.
+    }
+
+    const toSave = { ...recipientData, ...(location ? { location } : { location: null }) };
+    setSavedRecipient(toSave);
     setShowRecipientForm(false);
-    setJSON(RECIPIENT_STORAGE_KEY, recipientData);
+    setJSON(RECIPIENT_STORAGE_KEY, toSave);
     showToast("Recipient details saved!", "success");
   };
 

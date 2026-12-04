@@ -516,7 +516,7 @@ const Dashboard = () => {
 
       <AnimatePresence>
         {isOrderModalOpen && selectedOrder && (
-          <div className="fixed inset-0 z-[100] flex items-stretch sm:items-center justify-center p-3 sm:p-6 lg:p-12">
+          <div className="fixed inset-0 z-[300] flex items-stretch sm:items-center justify-center p-3 sm:p-6 lg:p-12">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

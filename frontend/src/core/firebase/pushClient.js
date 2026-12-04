@@ -17,8 +17,17 @@ function tokenKey(role = "customer") {
   return `${KEY_PREFIXES.PUSH_FCM_TOKEN}${String(role || "customer").toLowerCase()}`;
 }
 
-export function hasRegisteredFcmToken(role = "customer") {
-  return rawGet(registeredKey(role), { storage: "session" }) === "1";
+// How long a registration is trusted before the app sends it again. The phone's
+// push token can change or be invalidated (app update, data cleared, FCM
+// rotation) while the app stays open for days; the server then switches the
+// old token off and that device silently stops getting pushes. Re-sending the
+// current token regularly (cheap upsert) turns it back on.
+export const FCM_REREGISTER_INTERVAL_MS = 30 * 60 * 1000;
+
+export function hasRegisteredFcmToken(role = "customer", maxAgeMs = FCM_REREGISTER_INTERVAL_MS) {
+  const at = Number(rawGet(registeredKey(role), { storage: "session" }) || 0);
+  // Older builds stored "1" (no time) — treat that as stale.
+  return at > 1 && Date.now() - at < maxAgeMs;
 }
 
 export function getStoredFcmToken(role = "customer") {
@@ -33,7 +42,7 @@ export function clearStoredFcmToken(role = "customer") {
 function persistStoredFcmToken(role = "customer", token = "") {
   if (!token) return;
   rawSet(tokenKey(role), token);
-  rawSet(registeredKey(role), "1", { storage: "session" });
+  rawSet(registeredKey(role), String(Date.now()), { storage: "session" });
 }
 
 export function describePushSupport() {

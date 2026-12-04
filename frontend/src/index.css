@@ -639,3 +639,91 @@ h1, h2, h3, h4, h5, h6 {
   line-height: 1.25rem;
   color: rgb(55 65 81);
 }
+
+/* ── Seller panel on phones: tables become stacked cards ─────────────────
+   DashboardLayout copies each column heading onto its cells (data-label),
+   so every value is shown with its name instead of columns hiding off the
+   right edge of the screen. Add data-no-cards="true" to opt a table out. */
+@media (max-width: 767px) {
+  .seller-panel table.rt-cards {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: separate;
+  }
+  .seller-panel table.rt-cards thead {
+    display: none;
+  }
+  .seller-panel table.rt-cards tbody {
+    display: block;
+  }
+  .seller-panel table.rt-cards tbody > tr {
+    display: block;
+    margin: 0 0 12px;
+    padding: 6px 14px;
+    border: 1px solid rgb(241 245 249);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  }
+  .seller-panel table.rt-cards tbody > tr > td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 9px 0 !important;
+    border: 0;
+    border-bottom: 1px dashed rgb(241 245 249);
+    text-align: right;
+    white-space: normal !important;
+    word-break: break-word;
+  }
+  .seller-panel table.rt-cards tbody > tr > td:last-child {
+    border-bottom: 0;
+  }
+  .seller-panel table.rt-cards tbody > tr > td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 42%;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgb(148 163 184);
+  }
+  .seller-panel table.rt-cards tbody > tr > td[data-label=""]::before,
+  .seller-panel table.rt-cards tbody > tr > td:not([data-label])::before {
+    content: none;
+  }
+  /* The first cell (product / order / request) is the card's title. */
+  .seller-panel table.rt-cards tbody > tr > td:first-child {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .seller-panel table.rt-cards tbody > tr > td:first-child::before {
+    content: none;
+  }
+  /* Full-width rows: empty states, loaders. */
+  .seller-panel table.rt-cards tbody > tr > td[colspan] {
+    display: block;
+    text-align: center;
+    border-bottom: 0;
+  }
+  .seller-panel table.rt-cards tbody > tr:has(> td[colspan]) {
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .seller-panel table.rt-cards tbody > tr > td > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  /* The scroll wrapper around a carded table no longer needs a fixed width. */
+  .seller-panel .overflow-x-auto:has(> table.rt-cards) {
+    overflow-x: visible;
+  }
+}

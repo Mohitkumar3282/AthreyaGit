@@ -421,7 +421,12 @@ export async function getActiveSellersData({
         percentage: Number(seller.commission?.percentage || 0),
         monthlyFee: Number(seller.commission?.monthlyFee || 0),
       },
-      status: seller.isVerified && seller.isActive ? "active" : "inactive",
+      // The admin page reads isActive / isVerified directly — without them
+      // every seller rendered as "Inactive" even after being activated.
+      // Same rule as the customer shop list (isActive: true).
+      isActive: seller.isActive === true,
+      isVerified: Boolean(seller.isVerified),
+      status: seller.isVerified && seller.isActive === true ? "active" : "inactive",
       verificationStatus: seller.isVerified ? "verified" : "unverified",
       joinedAt,
       joinedDate: new Date(joinedAt).toLocaleDateString("en-GB", {

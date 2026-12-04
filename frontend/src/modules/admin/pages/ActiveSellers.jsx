@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Card from "@shared/components/ui/Card";
 import Badge from "@shared/components/ui/Badge";
 import Pagination from "@shared/components/ui/Pagination";
@@ -121,15 +122,46 @@ const ActiveSellers = () => {
   const [selectedSeller, setSelectedSeller] = useState(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [activeDropdownId, setActiveDropdownId] = useState(null);
+  // Screen position of the open actions menu. The menu is drawn on <body>
+  // (portal) with fixed positioning, because the table's scroll container
+  // cut it off — on the last rows only "Approve Seller" was visible.
+  const [dropdownPos, setDropdownPos] = useState(null);
+
+  const openDropdown = (event, id) => {
+    if (activeDropdownId === id) {
+      setActiveDropdownId(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const MENU_HEIGHT = 340;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < MENU_HEIGHT + 16 && rect.top > spaceBelow;
+    setDropdownPos({
+      right: Math.max(8, window.innerWidth - rect.right),
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + 8 }
+        : { top: rect.bottom + 8 }),
+    });
+    setActiveDropdownId(id);
+  };
 
   useEffect(() => {
+    if (!activeDropdownId) return undefined;
     const handleOutsideClick = (e) => {
-      if (activeDropdownId && !e.target.closest(".actions-dropdown-container")) {
+      if (!e.target.closest(".actions-dropdown-container")) {
         setActiveDropdownId(null);
       }
     };
+    // A fixed menu would drift away from its row on scroll — just close it.
+    const close = () => setActiveDropdownId(null);
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
   }, [activeDropdownId]);
 
   const handleApproveShop = async (sellerId) => {
@@ -594,55 +626,59 @@ Type:
                     <td className="px-6 py-4 text-left">
                       <div className="actions-dropdown-container relative inline-block text-left">
                         <button
-                          onClick={() => {
-                            const id = seller.id || seller._id;
-                            setActiveDropdownId(activeDropdownId === id ? null : id);
-                          }}
+                          onClick={(event) => openDropdown(event, seller.id || seller._id)}
                           className="p-2 hover:bg-slate-100 rounded-xl transition-all border border-slate-200/60 text-slate-500 hover:text-slate-700 shadow-sm bg-white"
                           title="Actions"
                         >
                           <HiOutlineEllipsisVertical className="h-5 w-5" />
                         </button>
 
+                        {createPortal(
                         <AnimatePresence>
-                          {activeDropdownId === (seller.id || seller._id) && (
+                          {activeDropdownId === (seller.id || seller._id) && dropdownPos && (
                             <motion.div
-                              initial={{ opacity: 0, scale: 0.95, y: -10 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.95, y: -10 }}
+                              initial={{ opacity: 0, scale: 0.95 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.95 }}
                               transition={{ duration: 0.12 }}
-                              className="absolute right-0 mt-2 w-48 bg-white border border-slate-100 rounded-2xl shadow-2xl z-[100] p-1.5 flex flex-col gap-0.5"
+                              style={dropdownPos}
+                              className="actions-dropdown-container fixed w-52 max-h-[80vh] overflow-y-auto bg-white border border-slate-100 rounded-2xl shadow-2xl z-[110] p-1.5 flex flex-col gap-0.5"
                             >
-                              <button
-                                onClick={() => {
-                                  handleApproveShop(seller.id || seller._id);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-2.5 text-left text-xs font-bold text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all flex items-center gap-2"
-                              >
-                                <HiOutlineCheckCircle className="h-4 w-4 text-emerald-500" />
-                                Approve Seller
-                              </button>
-                              <button
-                                onClick={() => {
-                                  handleUpdateStatusRow(seller, true);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-2.5 text-left text-xs font-bold text-blue-600 hover:bg-blue-50 rounded-xl transition-all flex items-center gap-2"
-                              >
-                                <HiOutlineCheckCircle className="h-4 w-4 text-blue-500" />
-                                Activate Seller
-                              </button>
-                              <button
-                                onClick={() => {
-                                  handleUpdateStatusRow(seller, false);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-2.5 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition-all flex items-center gap-2"
-                              >
-                                <HiOutlineXCircle className="h-4 w-4 text-rose-500" />
-                                Deactivate Seller
-                              </button>
+                              {!seller.isVerified && (
+                                <button
+                                  onClick={() => {
+                                    handleApproveShop(seller.id || seller._id);
+                                    setActiveDropdownId(null);
+                                  }}
+                                  className="w-full px-3 py-2.5 text-left text-xs font-bold text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all flex items-center gap-2"
+                                >
+                                  <HiOutlineCheckCircle className="h-4 w-4 text-emerald-500" />
+                                  Approve Seller
+                                </button>
+                              )}
+                              {seller.isActive ? (
+                                <button
+                                  onClick={() => {
+                                    handleUpdateStatusRow(seller, false);
+                                    setActiveDropdownId(null);
+                                  }}
+                                  className="w-full px-3 py-2.5 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition-all flex items-center gap-2"
+                                >
+                                  <HiOutlineXCircle className="h-4 w-4 text-rose-500" />
+                                  Deactivate Seller
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    handleUpdateStatusRow(seller, true);
+                                    setActiveDropdownId(null);
+                                  }}
+                                  className="w-full px-3 py-2.5 text-left text-xs font-bold text-blue-600 hover:bg-blue-50 rounded-xl transition-all flex items-center gap-2"
+                                >
+                                  <HiOutlineCheckCircle className="h-4 w-4 text-blue-500" />
+                                  Activate Seller
+                                </button>
+                              )}
                               <div className="h-px bg-slate-100 my-0.5" />
                               <button
                                 onClick={() => {
@@ -686,7 +722,9 @@ Type:
                               </button>
                             </motion.div>
                           )}
-                        </AnimatePresence>
+                        </AnimatePresence>,
+                        document.body,
+                        )}
                       </div>
                     </td>
                   </tr>

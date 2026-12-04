@@ -1,6 +1,7 @@
 import React, { lazy, useMemo, useEffect, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider, Outlet, Navigate } from 'react-router-dom';
 import ProtectedRoute from '../guards/ProtectedRoute';
+import CustomerAuthGuard from '../guards/CustomerAuthGuard';
 import RoleGuard from '../guards/RoleGuard';
 import { UserRole } from '../constants/roles';
 import RootErrorBoundary from '../../shared/components/RootErrorBoundary';
@@ -163,15 +164,19 @@ const AppRouter = () => {
                 {
                     element: <CustomerLayoutWrapper />,
                     children: [
-                        { index: true, element: <Home /> },
-                        { path: 'categories', element: <CategoriesPage /> },
-                        { path: 'category/:categoryName', element: <CategoryProductsPage /> },
-                        { path: 'product/:id', element: <ProductDetailPage /> },
+                        // Shopping pages: visible only after the customer logs in
+                        // or signs up (they are sent to /login, then back here).
+                        { index: true, element: <CustomerAuthGuard><Home /></CustomerAuthGuard> },
+                        { path: 'categories', element: <CustomerAuthGuard><CategoriesPage /></CustomerAuthGuard> },
+                        { path: 'category/:categoryName', element: <CustomerAuthGuard><CategoryProductsPage /></CustomerAuthGuard> },
+                        { path: 'product/:id', element: <CustomerAuthGuard><ProductDetailPage /></CustomerAuthGuard> },
+                        // Legal / info pages stay public (app stores and payment
+                        // gateways require them to be reachable without login).
                         { path: 'terms', element: <TermsPage /> },
                         { path: 'privacy', element: <PrivacyPage /> },
                         { path: 'about', element: <AboutPage /> },
-                        { path: 'offers', element: <OffersPage /> },
-                        { path: 'shop-by-store', element: <ShopByStorePage /> },
+                        { path: 'offers', element: <CustomerAuthGuard><OffersPage /></CustomerAuthGuard> },
+                        { path: 'shop-by-store', element: <CustomerAuthGuard><ShopByStorePage /></CustomerAuthGuard> },
                         { path: 'wishlist', element: <ProtectedRoute><WishlistPage /></ProtectedRoute> },
                         { path: 'orders', element: <ProtectedRoute><OrdersPage /></ProtectedRoute> },
                         { path: 'orders/:orderId', element: <ProtectedRoute><OrderDetailPage /></ProtectedRoute> },
@@ -185,9 +190,9 @@ const AppRouter = () => {
                         { path: 'profile', element: <ProtectedRoute><ProfilePage /></ProtectedRoute> },
                         { path: 'profile/edit', element: <ProtectedRoute><EditProfilePage /></ProtectedRoute> },
                         { path: 'wallet', element: <ProtectedRoute><WalletPage /></ProtectedRoute> },
-                        { path: 'search', element: <SearchPage /> },
-                        { path: 'shops', element: <ShopsPage /> },
-                        { path: 'shops/:id', element: <ShopDetails /> },
+                        { path: 'search', element: <CustomerAuthGuard><SearchPage /></CustomerAuthGuard> },
+                        { path: 'shops', element: <CustomerAuthGuard><ShopsPage /></CustomerAuthGuard> },
+                        { path: 'shops/:id', element: <CustomerAuthGuard><ShopDetails /></CustomerAuthGuard> },
                         { path: 'pickup-delivery', element: <ProtectedRoute><PickupDelivery /></ProtectedRoute> },
                     ]
                 },

@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import DeliveryLayout from "../layout/DeliveryLayout";
 import { setActiveRole, ROLES } from "@core/auth/activeRoleStore";
+import useStayInPanelOnBack from "@core/hooks/useStayInPanelOnBack";
 import Splash from "../pages/Splash";
 import DeliveryAuth from "../pages/DeliveryAuth";
 import Dashboard from "../pages/Dashboard";
@@ -28,6 +29,8 @@ const DeliveryRoutes = () => {
   useEffect(() => {
     setActiveRole(ROLES.DELIVERY);
   }, []);
+  // Back from the panel must not land on the customer login screen.
+  useStayInPanelOnBack("/delivery", "/delivery/dashboard");
 
   return (
     <Routes>
