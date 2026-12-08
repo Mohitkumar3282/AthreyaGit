@@ -3,13 +3,13 @@ import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
 import { Loader2, MapPin, Navigation } from "lucide-react";
 import customerPin from "@/assets/customer-pin.png";
 import { deliveryApi } from "../services/deliveryApi";
-import deliveryIcon from "@/assets/deliveryIcon.png";
 import storePin from "@/assets/store-pin.png";
 import {
   getCachedDeliveryPartnerLocation,
   saveDeliveryPartnerLocation,
 } from "../utils/deliveryLastLocation";
 import { GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_SCRIPT_ID } from "@/core/services/googleMapsLoader";
+import { pickRiderHeading, useRiderMarkerIcon } from "@/shared/hooks/useRiderMarkerIcon";
 
 const ROUTE_REFRESH_THRESHOLD_M = 150;
 const ROUTE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
@@ -181,6 +181,8 @@ const DeliveryTrackingMapComponent = ({
   const lastLocationPostRef = useRef(0);
   const locationInFlightRef = useRef(false);
   const locationAbortRef = useRef(null);
+  // Phone GPS heading/speed, used for the scooter direction when off-route.
+  const gpsMotionRef = useRef({ heading: null, speed: null });
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
@@ -201,6 +203,7 @@ const DeliveryTrackingMapComponent = ({
         const speed = pos.coords.speed;
         
         saveDeliveryPartnerLocation(lat, lng, accuracy);
+        gpsMotionRef.current = { heading, speed };
         setRider({ lat, lng });
         riderRef.current = { lat, lng };
         
@@ -404,15 +407,19 @@ const DeliveryTrackingMapComponent = ({
     return destinationTitle ? { ...info, title: destinationTitle } : info;
   }, [order, phase, destinationTitle]);
 
-  const riderMarkerIcon = useMemo(() => {
-    if (!isLoaded || !window.google?.maps) return undefined;
-
-    return {
-      url: deliveryIcon,
-      scaledSize: new window.google.maps.Size(44, 64),
-      anchor: new window.google.maps.Point(22, 64),
-    };
-  }, [isLoaded]);
+  // Point the scooter along the blue route ahead (it used to always face north).
+  const riderHeading = useMemo(
+    () =>
+      pickRiderHeading({
+        path: decodedPath,
+        rider,
+        destination: dest,
+        gpsHeading: gpsMotionRef.current.heading,
+        gpsSpeed: gpsMotionRef.current.speed,
+      }),
+    [decodedPath, rider, dest],
+  );
+  const riderMarkerIcon = useRiderMarkerIcon(isLoaded, riderHeading);
 
   const customerMarkerIcon = useMemo(() => {
     if (!isLoaded || !window.google?.maps) return undefined;

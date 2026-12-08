@@ -54,6 +54,60 @@ function resolveImageUrl(payload = {}, data = {}) {
   return isWebLink(fromData) ? fromData : "";
 }
 
+/**
+ * Pushes that must make the phone ring: a new order for the shop, a new
+ * delivery request for riders. They go out at the highest priority and, if
+ * the app defines a dedicated loud channel, on that channel.
+ */
+const ORDER_ALERT_EVENTS = new Set([
+  "NEW_ORDER",
+  "NEW_DELIVERY_BROADCAST",
+  "SELLER_ACCEPTANCE_REQUIRED",
+]);
+
+/**
+ * Native-app (Android / iOS) delivery options. Before this the push carried
+ * no sound or priority, so the Flutter app showed it silently — riders and
+ * shops did not notice new orders.
+ * FCM_ANDROID_CHANNEL_ID / FCM_ORDER_ALERT_CHANNEL_ID: optional channel ids
+ * created by the app (e.g. one with a ringtone). If unset or unknown to the
+ * app, Android uses the app's default channel — still with sound.
+ */
+function nativeDeliveryOptions({ title, body, tag, image, eventType }) {
+  const isOrderAlert = ORDER_ALERT_EVENTS.has(String(eventType || ""));
+  const channelId =
+    (isOrderAlert && process.env.FCM_ORDER_ALERT_CHANNEL_ID) ||
+    process.env.FCM_ANDROID_CHANNEL_ID ||
+    undefined;
+  return {
+    android: {
+      priority: "high",
+      ttl: 60 * 60 * 1000,
+      notification: {
+        title,
+        body,
+        tag,
+        sound: "default",
+        defaultSound: true,
+        defaultVibrateTimings: true,
+        notificationPriority: isOrderAlert ? "PRIORITY_MAX" : "PRIORITY_HIGH",
+        visibility: "PUBLIC",
+        ...(channelId ? { channelId } : {}),
+        ...(image ? { imageUrl: image } : {}),
+      },
+    },
+    apns: {
+      headers: { "apns-priority": "10" },
+      payload: {
+        aps: {
+          sound: "default",
+          ...(isOrderAlert ? { "interruption-level": "time-sensitive" } : {}),
+        },
+      },
+    },
+  };
+}
+
 export async function sendFCM(tokens = [], payload = {}) {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return {
@@ -88,6 +142,13 @@ export async function sendFCM(tokens = [], payload = {}) {
         ...(image ? { image } : {}),
       },
       data,
+      ...nativeDeliveryOptions({
+        title,
+        body,
+        tag,
+        image,
+        eventType: data.eventType || data.type || payload.type,
+      }),
       webpush: {
         headers: {
           Urgency: "high",

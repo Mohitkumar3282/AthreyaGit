@@ -59,6 +59,10 @@ import { getLegacyStatusFromOrder } from "@/shared/utils/orderStatus";
 import { createSocketTokenReader } from "@core/utils/authStorage";
 import { STORAGE_KEYS } from "@core/utils/storage";
 
+// Shop to Home / Cargo to Home: the rider photographs the bill at pickup
+// instead of asking the customer for a pickup OTP.
+const BILL_PICKUP_SERVICES = ["shop_to_home", "cargo_to_home"];
+
 const coordsToLatLng = (coords) => {
   if (!Array.isArray(coords) || coords.length < 2) return null;
 
@@ -916,6 +920,7 @@ const OrderDetailPage = () => {
         <div className="max-h-[45vh] space-y-3 overflow-y-auto rounded-t-3xl border-t border-slate-200 bg-white px-4 pb-5 pt-3 shadow-[0_-8px_30px_rgba(0,0,0,0.12)]">
           <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-200" />
           {order?.orderType === "custom_pickup" &&
+            !BILL_PICKUP_SERVICES.includes(order?.expressService) &&
             ["DELIVERY_ASSIGNED", "PICKUP_READY"].includes(
               String(order?.workflowStatus || "").toUpperCase(),
             ) && (
@@ -1095,7 +1100,8 @@ const OrderDetailPage = () => {
         )}
 
         {/* Original Shop Bill verification */}
-        {order.orderType !== "custom_pickup" && order.shopBillImage && (
+        {(order.orderType !== "custom_pickup" || BILL_PICKUP_SERVICES.includes(order.expressService)) &&
+          order.shopBillImage && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1129,6 +1135,7 @@ const OrderDetailPage = () => {
 
         {/* Athreya Express — pickup OTP shared with the rider collecting the parcel */}
         {order?.orderType === "custom_pickup" &&
+          !BILL_PICKUP_SERVICES.includes(order?.expressService) &&
           ["DELIVERY_ASSIGNED", "PICKUP_READY"].includes(
             String(order?.workflowStatus || "").toUpperCase(),
           ) && (

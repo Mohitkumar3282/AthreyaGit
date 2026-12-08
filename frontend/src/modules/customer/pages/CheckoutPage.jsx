@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import Lottie from "lottie-react";
 import { useInViewAnimation } from "@/core/hooks/useInViewAnimation";
 import { useCart } from "../context/CartContext";
-import { useAuth } from "../../../core/context/AuthContext";
+import { useAuth, getRememberedCustomerContact } from "../../../core/context/AuthContext";
 import { useWishlist } from "../context/WishlistContext";
 import { customerApi } from "../services/customerApi";
 import { useLocation as useAppLocation } from "../context/LocationContext";
@@ -279,10 +279,21 @@ const CheckoutPage = () => {
         ].filter(Boolean).join(", ")
       : "No delivery address yet. Tap Change, Edit or use your live location.";
 
+  // The customer's own name + phone: from their profile, or — if the profile
+  // could not be loaded — from what they entered when they signed up / logged in.
+  const getOwnContact = () => {
+    const remembered = getRememberedCustomerContact();
+    return {
+      name: String(user?.name || "").trim() || String(remembered?.name || "").trim(),
+      phone:
+        String(user?.phone || "").replace(/\D/g, "").slice(-10) ||
+        String(remembered?.phone || "").replace(/\D/g, "").slice(-10),
+    };
+  };
+
   // Fill name + phone from the logged-in customer (only into empty fields).
   useEffect(() => {
-    const name = String(user?.name || "").trim();
-    const phone = String(user?.phone || "").replace(/\D/g, "").slice(-10);
+    const { name, phone } = getOwnContact();
     if (!name && !phone) return;
     setCurrentAddress((prev) => ({
       ...prev,
@@ -411,8 +422,13 @@ const CheckoutPage = () => {
       Number.isFinite(addrLoc.lat) &&
       Number.isFinite(addrLoc.lng);
 
+    // Name / phone normally come from the customer's profile; fill them in
+    // here too in case the profile loaded after the address was set.
+    const own = getOwnContact();
     return {
       ...currentAddress,
+      name: String(currentAddress?.name || "").trim() || own.name,
+      phone: String(currentAddress?.phone || "").replace(/\D/g, "").slice(-10) || own.phone,
       location: hasAddrLoc
         ? { lat: addrLoc.lat, lng: addrLoc.lng }
         : currentLocation?.latitude && currentLocation?.longitude
@@ -476,7 +492,12 @@ const CheckoutPage = () => {
   };
 
   const handleOpenEditAddress = () => {
-    setEditAddressForm(currentAddress);
+    const own = getOwnContact();
+    setEditAddressForm({
+      ...currentAddress,
+      name: currentAddress?.name || own.name,
+      phone: String(currentAddress?.phone || "").replace(/\D/g, "").slice(-10) || own.phone,
+    });
     setIsEditAddressOpen(true);
   };
 
@@ -597,12 +618,17 @@ const CheckoutPage = () => {
   };
 
   const handleSaveEditedAddress = async () => {
-    if (
-      !editAddressForm.name.trim() ||
-      !editAddressForm.address.trim() ||
-      !editAddressForm.city.trim()
-    ) {
-      showToast("Please fill name, address and city", "error");
+    const editPhone = String(editAddressForm.phone || "").replace(/\D/g, "").slice(-10);
+    if (!String(editAddressForm.name || "").trim()) {
+      showToast("Please enter your name", "error");
+      return;
+    }
+    if (editPhone.length !== 10) {
+      showToast("Please enter a 10-digit phone number", "error");
+      return;
+    }
+    if (!String(editAddressForm.address || "").trim()) {
+      showToast("Please enter the delivery address", "error");
       return;
     }
 
@@ -677,6 +703,8 @@ const CheckoutPage = () => {
     addressChosenRef.current = true;
     setCurrentAddress({
       ...editAddressForm,
+      name: String(editAddressForm.name || "").trim(),
+      phone: editPhone,
       ...(location ? { location } : {}),
       ...(placeId ? { placeId } : {}),
       ...(formattedAddress ? { formattedAddress } : {}),
@@ -1003,12 +1031,13 @@ const CheckoutPage = () => {
     // Never send an order without the customer's own delivery details.
     const orderAddress = buildAddressForOrder();
     const orderPhone = String(orderAddress?.phone || "").replace(/\D/g, "");
-    if (
-      !String(orderAddress?.name || "").trim() ||
-      orderPhone.length < 10 ||
-      !String(orderAddress?.address || "").trim()
-    ) {
-      showToast("Please add your name, phone number and delivery address", "error");
+    const missing = [
+      !String(orderAddress?.name || "").trim() && "your name",
+      orderPhone.length < 10 && "a 10-digit phone number",
+      !String(orderAddress?.address || "").trim() && "the delivery address",
+    ].filter(Boolean);
+    if (missing.length) {
+      showToast(`Please add ${missing.join(", ")} to place the order`, "error");
       if (!savedRecipient) handleOpenEditAddress();
       return;
     }
@@ -1531,6 +1560,35 @@ const CheckoutPage = () => {
               <DialogDescription>Update the details of your current delivery address.</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="edit-name" className="text-xs font-semibold text-slate-700">Name</Label>
+                  <Input
+                    id="edit-name"
+                    value={editAddressForm.name || ""}
+                    onChange={(e) => setEditAddressForm((prev) => ({ ...prev, name: e.target.value }))}
+                    className="h-10"
+                    placeholder="Your name"
+                    autoComplete="name"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="edit-phone" className="text-xs font-semibold text-slate-700">Phone number</Label>
+                  <Input
+                    id="edit-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editAddressForm.phone || ""}
+                    onChange={(e) =>
+                      setEditAddressForm((prev) => ({ ...prev, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
+                    }
+                    className="h-10"
+                    placeholder="10-digit mobile number"
+                    autoComplete="tel-national"
+                  />
+                </div>
+              </div>
               <div className="grid gap-2">
                 <Label htmlFor="edit-address" className="text-xs font-semibold text-slate-700">Address</Label>
                 <AddressAutocompleteField
@@ -1562,7 +1620,7 @@ const CheckoutPage = () => {
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="edit-city" className="text-xs font-semibold text-slate-700">City / Pincode</Label>
+                <Label htmlFor="edit-city" className="text-xs font-semibold text-slate-700">City / Pincode (optional)</Label>
                 <Input
                   id="edit-city"
                   value={editAddressForm.city}

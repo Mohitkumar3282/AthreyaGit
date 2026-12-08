@@ -1017,6 +1017,7 @@ export const updateOrderStatus = async (req, res) => {
         customerId: order.customer,
         userId: order.customer,
         sellerId: order.seller,
+        deliveryId: order.deliveryBoy,
       });
     }
 

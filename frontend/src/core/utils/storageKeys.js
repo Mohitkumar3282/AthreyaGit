@@ -28,6 +28,9 @@ export const STORAGE_KEYS = Object.freeze({
     // ── Address & location ───────────────────────────────────────────────────
     LOCATION: 'location_v2',
     RECIPIENT_ADDRESS: 'Athreya Delivery_checkout_recipient_v1',
+    // Logged-in customer's own name + phone (from sign-up / profile) so
+    // checkout can fill them even if the profile request fails. Cleared on logout.
+    CUSTOMER_CONTACT: 'Athreya Delivery_customer_contact_v1',
     GEOCODE_CACHE: 'qc_geocode_cache_v1',
 
     // ── Customer UX caches ───────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, User, Phone, Mail, Camera, Save } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,7 +8,7 @@ import { customerApi } from '../services/customerApi';
 
 const EditProfilePage = () => {
     const navigate = useNavigate();
-    const { user, login } = useAuth();
+    const { user, updateUser } = useAuth();
     const [isLoading, setIsLoading] = useState(false);
     const [formData, setFormData] = useState({
         name: user?.name || '',
@@ -17,7 +17,21 @@ const EditProfilePage = () => {
         bio: user?.bio || ''
     });
 
+    // The profile may still be loading when this page opens; fill the form
+    // once it arrives unless the customer has already started typing.
+    const touchedRef = useRef(false);
+    useEffect(() => {
+        if (!user || touchedRef.current) return;
+        setFormData({
+            name: user.name || '',
+            phone: user.phone || '',
+            email: user.email || '',
+            bio: user.bio || ''
+        });
+    }, [user]);
+
     const handleChange = (e) => {
+        touchedRef.current = true;
         setFormData({ ...formData, [e.target.name]: e.target.value });
     };
 
@@ -28,8 +42,8 @@ const EditProfilePage = () => {
             const response = await customerApi.updateProfile(formData);
             const updatedUser = response.data.result;
 
-            // Update local auth state
-            login({ ...user, ...updatedUser });
+            // Update local auth state (keeps the session, cart and wishlist)
+            updateUser(updatedUser);
 
             toast.success('Profile updated successfully!');
             navigate('/profile');

@@ -235,6 +235,12 @@ const OrderDetails = () => {
 
   const isReturn = order?.returnStatus && order.returnStatus !== "none";
   const isExpress = order?.orderType === "custom_pickup";
+  // Shop to Home / Cargo to Home: the parcel comes from a shop or cargo office,
+  // so the rider uploads a photo of the bill instead of asking the customer
+  // for a pickup OTP.
+  const usesBillPickup =
+    isExpress && ["shop_to_home", "cargo_to_home"].includes(order?.expressService);
+  const needsBillPhoto = !isExpress || usesBillPickup;
 
   // A delivery OTP was already sent to the customer (e.g. the app reloaded):
   // go straight back to the OTP entry boxes instead of asking the rider to
@@ -283,6 +289,11 @@ const OrderDetails = () => {
       if (ws === "DELIVERED") {
         setStep(4);
         setOrder((prev) => prev ? { ...prev, status: "delivered", workflowStatus: "DELIVERED" } : prev);
+      }
+      if (ws === "CANCELLED") {
+        // Customer / seller / admin cancelled while the rider was on it.
+        setOrder((prev) => prev ? { ...prev, status: "cancelled", workflowStatus: "CANCELLED" } : prev);
+        toast.error("This order was cancelled. You don't need to continue it.");
       }
     });
 
@@ -351,7 +362,7 @@ const OrderDetails = () => {
       {
         id: 2,
         label: isExpress ? "At Pickup Point" : "At Store",
-        action: isExpress ? "VERIFY PICKUP OTP" : "PICKED UP ORDER",
+        action: isExpress && !usesBillPickup ? "VERIFY PICKUP OTP" : "PICKED UP ORDER",
         color: "bg-orange-500",
         bg: "bg-orange-50",
         text: "text-orange-600",
@@ -373,7 +384,7 @@ const OrderDetails = () => {
         text: "text-brand-700",
       },
     ];
-  }, [order?.returnStatus, isExpress]);
+  }, [order?.returnStatus, isExpress, usesBillPickup]);
 
   // For return flow: 5 steps map to 3 public stages
   // Steps 1-2 = Stage 1 (Return Assigned)
@@ -490,8 +501,8 @@ const OrderDetails = () => {
           setStep(2);
           toast.success(`${currentStep.action} Confirmed!`);
         } else if (step === 2) {
-          if (order.orderType !== "custom_pickup" && !shopBillImage) {
-            toast.error("Please upload the shop bill photo first.");
+          if (needsBillPhoto && !shopBillImage) {
+            toast.error("Please upload the bill photo first.");
             setIsSlideComplete(false);
             setDragX(0);
             return;
@@ -670,6 +681,53 @@ const OrderDetails = () => {
 
   const orderShortId =
     typeof order.orderId === "string" ? order.orderId.slice(-8) : order.orderId;
+
+  // Cancelled (by the customer, the shop or admin): nothing left to do — show
+  // that plainly instead of pickup / delivery steps that would only fail.
+  const isCancelledOrder =
+    !isReturn &&
+    (String(order.workflowStatus || "").toUpperCase() === "CANCELLED" ||
+      String(order.status || "").toLowerCase() === "cancelled");
+  if (isCancelledOrder) {
+    const by = String(order.cancelledBy || "").toLowerCase();
+    const byText =
+      by === "customer" ? "by the customer" : by === "seller" ? "by the shop" : by === "admin" ? "by admin" : "";
+    const reason = order.cancelReason || order.cancellationReason || "";
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white font-sans">
+        <div className="bg-white/85 backdrop-blur-md sticky top-0 z-30 px-4 py-3 flex items-center border-b border-slate-100">
+          <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="mr-2">
+            <ChevronDown className="rotate-90 text-slate-800" size={24} />
+          </Button>
+          <h1 className="text-base font-bold text-slate-800">Order #{orderShortId}</h1>
+        </div>
+        <div className="p-4 max-w-2xl mx-auto">
+          <Card className="p-6 rounded-3xl border border-rose-100 bg-rose-50 text-center space-y-3">
+            <AlertTriangle className="mx-auto text-rose-600" size={40} />
+            <h2 className="text-lg font-black text-rose-700">Order cancelled {byText}</h2>
+            {reason && <p className="text-[15px] text-rose-800">Reason: {reason}</p>}
+            <p className="text-[14px] text-slate-700">
+              You don't need to pick up or deliver this order. It stays in your Order History under "Cancelled".
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+              <button
+                onClick={() => navigate("/delivery/dashboard", { replace: true })}
+                className="px-5 py-3 rounded-2xl bg-slate-900 text-white font-bold"
+              >
+                Back to Dashboard
+              </button>
+              <button
+                onClick={() => navigate("/delivery/history")}
+                className="px-5 py-3 rounded-2xl bg-white border border-slate-200 text-slate-800 font-bold"
+              >
+                Order History
+              </button>
+            </div>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-28 font-sans">
@@ -1041,15 +1099,21 @@ const OrderDetails = () => {
               </Card>
 
               {/* Upload Shop Bill section */}
-              {!isReturn && step === 2 && order.orderType !== "custom_pickup" && (
+              {!isReturn && step === 2 && needsBillPhoto && (
                 <div className="mt-4 bg-white border border-gray-200 rounded-3xl p-5 space-y-4 shadow-sm text-left">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center">
                       <Camera className="w-5 h-5 text-purple-700" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 text-[16px]">Upload Shop Bill</h4>
-                      <p className="text-[14px] text-gray-700">A photo of the original merchant bill is required</p>
+                      <h4 className="font-bold text-gray-900 text-[16px]">
+                        {order.expressService === "cargo_to_home" ? "Upload Cargo Bill" : "Upload Shop Bill"}
+                      </h4>
+                      <p className="text-[14px] text-gray-700">
+                        {order.expressService === "cargo_to_home"
+                          ? "A photo of the cargo bill / receipt is required"
+                          : "A photo of the original merchant bill is required"}
+                      </p>
                     </div>
                   </div>
 
@@ -1077,7 +1141,9 @@ const OrderDetails = () => {
                       ) : (
                         <>
                           <Camera className="w-8 h-8 text-gray-600 mb-2" />
-                          <span className="text-[16px] font-bold text-gray-700">Take Photo of Shop Bill</span>
+                          <span className="text-[16px] font-bold text-gray-700">
+                            {order.expressService === "cargo_to_home" ? "Take Photo of Cargo Bill" : "Take Photo of Shop Bill"}
+                          </span>
                           <span className="text-[14px] text-gray-600 mt-1">Image required to proceed</span>
                         </>
                       )}
@@ -1330,7 +1396,7 @@ const OrderDetails = () => {
         )}
 
         {/* Athreya Express Step 2: request pickup OTP from the sender */}
-        {!isReturn && isExpress && step === 2 && !showPickupOtpInput && (
+        {!isReturn && isExpress && !usesBillPickup && step === 2 && !showPickupOtpInput && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
             <Card className="p-6 rounded-3xl shadow-sm border border-slate-100">
               <div className="flex items-center mb-4 text-gray-800">
@@ -1354,7 +1420,7 @@ const OrderDetails = () => {
         )}
 
         {/* Athreya Express Step 2: pickup OTP input */}
-        {showPickupOtpInput && (
+        {showPickupOtpInput && !usesBillPickup && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
             <Card className="p-6 rounded-3xl shadow-sm border border-slate-100">
               <OtpInput
@@ -1458,8 +1524,8 @@ const OrderDetails = () => {
       </div>
 
       {/* Slide button: for returns shown at steps 1 and 3 (navigation steps); for standard shown at steps 1-2.
-          Athreya Express skips the plain swipe-confirm at step 2 — pickup there requires the sender's OTP instead. */}
-      {((isReturn && (step === 1 || step === 3) && isAssignedRider) || (!isReturn && (step === 1 || (step === 2 && !isExpress)))) && (
+          Athreya Express Home to Home skips the swipe at step 2 (sender's OTP instead); Shop / Cargo to Home swipe after the bill photo. */}
+      {((isReturn && (step === 1 || step === 3) && isAssignedRider) || (!isReturn && (step === 1 || (step === 2 && needsBillPhoto)))) && (
         <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.1)]">
           <div className="max-w-2xl mx-auto p-4">
             <div className="relative h-16 bg-slate-100 rounded-full overflow-hidden select-none">

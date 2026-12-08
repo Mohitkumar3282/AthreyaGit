@@ -1,4 +1,4 @@
-import React, { lazy, useMemo, useEffect, Suspense } from 'react';
+import React, { lazy, useMemo, useLayoutEffect, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider, Outlet, Navigate } from 'react-router-dom';
 import ProtectedRoute from '../guards/ProtectedRoute';
 import CustomerAuthGuard from '../guards/CustomerAuthGuard';
@@ -64,7 +64,10 @@ const DeliveryModule = lazy(() => import('../../modules/delivery/routes/index'))
 import CustomerLayout from '../../modules/customer/components/layout/CustomerLayout';
 
 const CustomerLayoutWrapper = () => {
-    useEffect(() => {
+    // Layout effect: runs before the pages' own effects, so their first API
+    // calls already go out with the customer login (a plain effect ran after
+    // them, and right after the seller / rider panel they used that token).
+    useLayoutEffect(() => {
         setActiveRole(ROLES.CUSTOMER);
     }, []);
 

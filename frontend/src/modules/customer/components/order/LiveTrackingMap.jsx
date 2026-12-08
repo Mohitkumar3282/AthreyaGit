@@ -13,9 +13,9 @@ import {
   Loader2,
 } from "lucide-react";
 import customerPin from "@/assets/customer-pin.png";
-import deliveryIcon from "@/assets/deliveryIcon.png";
 import storePin from "@/assets/store-pin.png";
 import { GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_SCRIPT_ID } from "@/core/services/googleMapsLoader";
+import { pickRiderHeading, useRiderMarkerIcon } from "@/shared/hooks/useRiderMarkerIcon";
 
 const containerStyle = {
   width: "100%",
@@ -121,15 +121,17 @@ const LiveTrackingMap = memo(({
     }
   }, [routePolyline, isLoaded]);
 
-  const riderMarkerIcon = useMemo(() => {
-    if (!isLoaded || !window.google?.maps) return undefined;
-
-    return {
-      url: deliveryIcon,
-      scaledSize: new window.google.maps.Size(44, 64),
-      anchor: new window.google.maps.Point(22, 64),
-    };
-  }, [isLoaded]);
+  // Point the scooter along the route ahead (it used to always face north).
+  const riderHeading = useMemo(
+    () =>
+      pickRiderHeading({
+        path: decodedPath,
+        rider: hasValidLatLng(riderLocation) ? riderLocation : null,
+        destination: hasValidLatLng(activeTargetLocation) ? activeTargetLocation : null,
+      }),
+    [decodedPath, riderLocation, activeTargetLocation],
+  );
+  const riderMarkerIcon = useRiderMarkerIcon(isLoaded, riderHeading);
 
   const customerMarkerIcon = useMemo(() => {
     if (!isLoaded || !window.google?.maps) return undefined;

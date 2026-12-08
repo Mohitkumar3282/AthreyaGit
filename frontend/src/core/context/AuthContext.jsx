@@ -16,6 +16,29 @@ import {
 
 const AuthContext = createContext(undefined);
 
+/** Remember the customer's own name + phone (see STORAGE_KEYS.CUSTOMER_CONTACT). */
+function rememberCustomerContact(profile) {
+    const name = String(profile?.name || '').trim();
+    const phone = String(profile?.phone || '').replace(/\D/g, '').slice(-10);
+    if (!name && !phone) return;
+    try {
+        rawSet(STORAGE_KEYS.CUSTOMER_CONTACT, JSON.stringify({
+            id: String(profile?._id || profile?.id || ''),
+            name,
+            phone,
+        }));
+    } catch { /* storage blocked */ }
+}
+
+export function getRememberedCustomerContact() {
+    try {
+        const v = JSON.parse(rawGet(STORAGE_KEYS.CUSTOMER_CONTACT) || 'null');
+        return v && (v.name || v.phone) ? v : null;
+    } catch {
+        return null;
+    }
+}
+
 const ROLE_STORAGE_KEYS = {
     customer: STORAGE_KEYS.AUTH_CUSTOMER,
     seller: STORAGE_KEYS.AUTH_SELLER,
@@ -147,21 +170,42 @@ export const AuthProvider = ({ children }) => {
 
     // Fetch user profile on mount or token change
     useEffect(() => {
-        const fetchProfile = async () => {
+        // A slower response for the previous portal (e.g. the seller profile
+        // when the tab just switched to the customer app) must not overwrite
+        // the current one — it left the customer with no profile, so checkout
+        // had no name / phone and kept asking for the address.
+        let stale = false;
+        let retryTimer = null;
+        const fetchProfile = async (attempt = 0) => {
             if (token) {
                 try {
                     setIsLoading(true);
                     // Use deduplicated fetch to avoid multiple simultaneous profile calls
                     const endpoint = `/${currentRole}/profile`;
-                    const response = await getWithDedupe(endpoint, {}, { ttl: 5000 });
+                    const response = await getWithDedupe(endpoint, {}, { ttl: 5000, forceRefresh: attempt > 0 });
+                    if (stale) return;
                     setUser(response.data.result);
+                    if (currentRole === 'customer') rememberCustomerContact(response.data.result);
                 } catch (error) {
+                    if (stale) return;
                     console.error('Failed to fetch profile:', error);
+                    const status = error?.response?.status;
+                    // A temporary failure (network, server busy, rate limit)
+                    // left the customer with no name / phone until a reload —
+                    // try again a couple of times. A rejected login (401/403)
+                    // is not retried.
+                    if (status !== 401 && status !== 403 && attempt < 3) {
+                        retryTimer = setTimeout(() => {
+                            if (!stale) fetchProfile(attempt + 1);
+                        }, [2000, 5000, 15000][attempt]);
+                    }
                     // Preserve stored tokens on request failures; only manual logout clears auth storage.
                     setUser(null);
                 } finally {
-                    setUserRole(currentRole);
-                    setIsLoading(false);
+                    if (!stale) {
+                        setUserRole(currentRole);
+                        setIsLoading(false);
+                    }
                 }
             } else {
                 setUser(null);
@@ -171,6 +215,10 @@ export const AuthProvider = ({ children }) => {
         };
 
         fetchProfile();
+        return () => {
+            stale = true;
+            if (retryTimer) clearTimeout(retryTimer);
+        };
     }, [token, currentRole]);
 
     const login = (userData) => {
@@ -191,6 +239,7 @@ export const AuthProvider = ({ children }) => {
             setAuthData(prev => ({ ...prev, [role]: userData.token }));
             setUser(userData); // Set full data initially
             setUserRole(role);
+            if (role === 'customer') rememberCustomerContact(userData);
         } else {
             console.error('Invalid role or missing token for login:', role);
         }
@@ -254,6 +303,17 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
+    // Merge fresh profile fields (e.g. after "Edit Profile") into the signed-in
+    // user without touching tokens, cart or wishlist the way login() does.
+    const updateUser = (partial) => {
+        if (!partial || typeof partial !== 'object') return;
+        setUser((prev) => {
+            const next = { ...(prev || {}), ...partial };
+            if (userRole === 'customer' || currentRole === 'customer') rememberCustomerContact(next);
+            return next;
+        });
+    };
+
     const profileForOtherRole = Boolean(token) && userRole !== currentRole;
     const value = useMemo(() => ({
         user: profileForOtherRole ? null : user,
@@ -264,7 +324,8 @@ export const AuthProvider = ({ children }) => {
         authData,
         login,
         logout,
-        refreshUser
+        refreshUser,
+        updateUser
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }), [user, token, currentRole, isAuthenticated, isLoading, authData, profileForOtherRole]);
 

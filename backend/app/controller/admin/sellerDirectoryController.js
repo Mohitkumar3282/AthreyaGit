@@ -4,7 +4,7 @@ import Seller from "../../models/seller.js";
 import Order from "../../models/order.js";
 import Product from "../../models/product.js";
 import { getShopStatus, parseStoreTimings } from "../../services/shopHoursService.js";
-import { delPattern, buildKey } from "../../services/cacheService.js";
+import { clearSellerVisibilityCaches } from "../../services/customerVisibilityService.js";
 import {
   getActiveSellersData,
   getSellerLocationsData,
@@ -212,10 +212,7 @@ export const updateSellerByAdmin = async (req, res) => {
     if (updateData.storeTimings !== undefined || updateData.isActive !== undefined) {
       // Shop lists are cached; refresh them so new hours / activation apply
       // to customers right away.
-      await Promise.allSettled([
-        delPattern(buildKey("sellers", "nearby_all", "*")),
-        delPattern(buildKey("sellers", "all_active_all")),
-      ]);
+      await clearSellerVisibilityCaches();
     }
     return handleResponse(res, 200, "Seller updated successfully by admin", updatedSeller);
   } catch (error) {

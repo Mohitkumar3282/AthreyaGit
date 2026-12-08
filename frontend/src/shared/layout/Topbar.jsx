@@ -39,6 +39,9 @@ const Topbar = ({ onMenuClick }) => {
     const notificationRef = React.useRef(null);
     const [isShopOpen, setIsShopOpen] = React.useState(false);
     const [isShopOpenLoading, setIsShopOpenLoading] = React.useState(true);
+    // Admin's "Active" switch: customers see the shop only when this is on
+    // AND the seller is Online.
+    const [isAdminActive, setIsAdminActive] = React.useState(true);
 
     const isSeller = location.pathname.startsWith('/seller');
     const isAdmin = location.pathname.startsWith('/admin');
@@ -80,10 +83,23 @@ const Topbar = ({ onMenuClick }) => {
         if (isSeller) {
             sellerApi.getProfile().then(res => {
                 if (res.data?.success && res.data?.result) {
-                    setIsShopOpen(res.data.result.isOpen);
+                    // Online = the seller has not switched the shop Offline
+                    // (opening hours still apply on top of this).
+                    setIsShopOpen(res.data.result.manuallyClosed !== true);
+                    setIsAdminActive(res.data.result.isActive === true);
                 }
             }).finally(() => setIsShopOpenLoading(false));
         }
+    }, [isSeller]);
+
+    // The Profile page's switch changes the same setting — stay in step.
+    React.useEffect(() => {
+        if (!isSeller) return undefined;
+        const onChanged = (e) => {
+            if (typeof e?.detail?.online === 'boolean') setIsShopOpen(e.detail.online);
+        };
+        window.addEventListener('seller:online-changed', onChanged);
+        return () => window.removeEventListener('seller:online-changed', onChanged);
     }, [isSeller]);
 
     const handleToggleShopStatus = async () => {
@@ -91,7 +107,10 @@ const Topbar = ({ onMenuClick }) => {
         setIsShopOpen(newState);
         try {
             await sellerApi.updateProfile({ isOpen: newState });
-            toast.success(`Shop is now ${newState ? 'Online' : 'Offline'}`);
+            window.dispatchEvent(new CustomEvent('seller:online-changed', { detail: { online: newState } }));
+            if (!newState) toast.success('Shop is now Offline — hidden from customers');
+            else if (!isAdminActive) toast.warning('Shop is Online, but admin has not activated it yet — customers cannot see it until then.');
+            else toast.success('Shop is now Online — visible to customers');
         } catch (error) {
             setIsShopOpen(!newState); // revert
             toast.error("Failed to update shop status");
@@ -245,7 +264,12 @@ const Topbar = ({ onMenuClick }) => {
                 {isSeller && !isShopOpenLoading && (
                     <div className="hidden sm:flex items-center space-x-2 mr-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-gray-100">
                         <span className={cn("h-2.5 w-2.5 rounded-full", isShopOpen ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse" : "bg-gray-300")}></span>
-                        <span className="text-xs font-bold text-gray-700">{isShopOpen ? 'Online' : 'Offline'}</span>
+                        <span
+                            className="text-xs font-bold text-gray-700"
+                            title={!isAdminActive ? "Admin has not activated your shop yet, so customers can't see it." : undefined}
+                        >
+                            {isShopOpen ? (isAdminActive ? 'Online' : 'Online · not active') : 'Offline'}
+                        </span>
                         <button 
                             onClick={handleToggleShopStatus}
                             className={cn("ml-2 relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1", isShopOpen ? "bg-green-500" : "bg-gray-300")}

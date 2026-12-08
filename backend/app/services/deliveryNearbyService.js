@@ -30,6 +30,15 @@ const MAX_ACTIVE_ORDERS_PER_RIDER = () =>
 const BROADCAST_TOP_N = () =>
   parseInt(process.env.DELIVERY_BROADCAST_TOP_N || "6", 10);
 
+/**
+ * An "active" order older than this (hours since it was assigned) is treated
+ * as abandoned / stuck and no longer counts toward the cap above. Without
+ * this, a rider with two old orders nobody closed never received another
+ * new-order alert (no ring, no push) and only saw orders by opening the app.
+ */
+const ACTIVE_ORDER_STALE_HOURS = () =>
+  Number(process.env.DELIVERY_ACTIVE_ORDER_STALE_HOURS || 6);
+
 /** Workflow states that mean a rider is still working an order. */
 const ACTIVE_ORDER_STATUSES = [
   WORKFLOW_STATUS.DELIVERY_ASSIGNED,
@@ -80,6 +89,11 @@ async function rankAndSelectRiders(idsWithDistance, excludeIds = []) {
   const maxActive = MAX_ACTIVE_ORDERS_PER_RIDER();
   let activeCountById = new Map();
   if (maxActive > 0) {
+    const staleHours = ACTIVE_ORDER_STALE_HOURS();
+    const staleCutoff =
+      Number.isFinite(staleHours) && staleHours > 0
+        ? new Date(Date.now() - staleHours * 3600 * 1000)
+        : null;
     try {
       const counts = await Order.aggregate([
         {
@@ -88,6 +102,15 @@ async function rankAndSelectRiders(idsWithDistance, excludeIds = []) {
               $in: candidates.map((c) => new mongoose.Types.ObjectId(c.id)),
             },
             workflowStatus: { $in: ACTIVE_ORDER_STATUSES },
+            ...(staleCutoff
+              ? {
+                  $or: [
+                    { assignedAt: { $gte: staleCutoff } },
+                    { assignedAt: { $exists: false }, createdAt: { $gte: staleCutoff } },
+                    { assignedAt: null, createdAt: { $gte: staleCutoff } },
+                  ],
+                }
+              : {}),
           },
         },
         { $group: { _id: "$deliveryBoy", count: { $sum: 1 } } },

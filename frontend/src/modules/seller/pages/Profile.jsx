@@ -230,26 +230,17 @@ const SellerProfile = () => {
     }
   };
 
-  const toggleStatus = async () => {
-    try {
-      const newStatus = !profile.isActive;
-      // Turning this off hides the shop and all its products from customers
-      // (it was easy to tap by accident). Ask first.
-      if (
-        !newStatus &&
-        !window.confirm(
-          "Hide your shop from customers?\n\nCustomers will not see your shop or products until you turn it back on. To close for the day, use your opening hours / Close Shop instead.",
-        )
-      ) {
-        return;
-      }
-      await sellerApi.updateProfile({ isActive: newStatus });
-      setProfile((prev) => ({ ...prev, isActive: newStatus }));
-      toast.success(newStatus ? "Your shop is visible to customers" : "Your shop is hidden from customers");
-    } catch (error) {
-      toast.error("Failed to update shop status");
-    }
-  };
+  // The top bar's Online/Offline switch changes this too — keep the badge in step.
+  useEffect(() => {
+    const onOnlineChanged = (e) => {
+      const online = e?.detail?.online;
+      if (typeof online !== "boolean") return;
+      setProfile((prev) => (prev ? { ...prev, manuallyClosed: !online } : prev));
+      setFormData((prev) => ({ ...prev, isOpen: online }));
+    };
+    window.addEventListener("seller:online-changed", onOnlineChanged);
+    return () => window.removeEventListener("seller:online-changed", onOnlineChanged);
+  }, []);
 
   const toggleOpenStatus = async () => {
     try {
@@ -257,7 +248,9 @@ const SellerProfile = () => {
       setFormData((prev) => ({ ...prev, isOpen: newOpenStatus }));
       const res = await sellerApi.updateProfile({ isOpen: newOpenStatus });
       setShopStatus(res?.data?.result?.shopStatus || null);
-      toast.success(newOpenStatus ? "Shop resumed - it opens and closes automatically" : "Shop paused - customers see it as closed");
+      setProfile((prev) => (prev ? { ...prev, manuallyClosed: !newOpenStatus } : prev));
+      window.dispatchEvent(new CustomEvent("seller:online-changed", { detail: { online: newOpenStatus } }));
+      toast.success(newOpenStatus ? "Shop is Online - it opens and closes with your shop hours" : "Shop is Offline - hidden from customers");
     } catch (error) {
       toast.error("Failed to update store opening status");
     }
@@ -322,20 +315,24 @@ const SellerProfile = () => {
               <span className="px-4 py-1.5 bg-white/10 backdrop-blur-xl text-white text-[10px] font-black uppercase tracking-[2px] rounded-full border border-white/20">
                 {profile?.role}
               </span>
-              <button
-                onClick={toggleStatus}
-                className={`group flex items-center gap-2 px-4 py-1.5 text-[10px] font-black uppercase tracking-[2px] rounded-full border transition-all hover:scale-105 active:scale-95 ${
-                  profile?.isActive
-                    ? "bg-emerald-500 text-white border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.4)]"
-                    : "bg-rose-500 text-white border-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.4)]"
-                }`}>
-                <div
-                  className={`w-2 h-2 rounded-full animate-pulse ${
-                    profile?.isActive ? "bg-emerald-200" : "bg-rose-200"
-                  }`}
-                />
-                {profile?.isActive ? "Visible to customers" : "Hidden from customers"}
-              </button>
+              {(() => {
+                // Customers see the shop only when admin has activated it AND
+                // the seller is Online (switch at the top of the panel).
+                const state = profile?.isActive !== true
+                  ? { text: "Waiting for admin to activate", cls: "bg-amber-500 border-amber-400", dot: "bg-amber-200" }
+                  : profile?.manuallyClosed === true
+                    ? { text: "Offline · hidden from customers", cls: "bg-rose-500 border-rose-400", dot: "bg-rose-200" }
+                    : { text: "Visible to customers", cls: "bg-emerald-500 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.4)]", dot: "bg-emerald-200" };
+                return (
+                  <span
+                    title={profile?.isActive !== true ? "Admin has not activated your shop yet, so customers can't see it." : "Use the Online / Offline switch at the top to show or hide your shop."}
+                    className={`flex items-center gap-2 px-4 py-1.5 text-[10px] font-black uppercase tracking-[2px] rounded-full border text-white ${state.cls}`}
+                  >
+                    <div className={`w-2 h-2 rounded-full animate-pulse ${state.dot}`} />
+                    {state.text}
+                  </span>
+                );
+              })()}
             </div>
             <h1 className="text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-black text-white tracking-tight md:tracking-tighter drop-shadow-sm mb-1 break-words">
               {profile?.name}
@@ -794,7 +791,7 @@ const SellerProfile = () => {
                     Shop Display State
                   </span>
                   <span className="text-sm font-bold text-slate-900">
-                    Opens and closes automatically
+                    {formData.isOpen ? "Online · opens and closes with shop hours" : "Offline · hidden from customers"}
                   </span>
                   {shopStatus && (
                     <span
@@ -807,6 +804,16 @@ const SellerProfile = () => {
                     </span>
                   )}
                 </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formData.isOpen}
+                  aria-label="Shop Online / Offline"
+                  onClick={toggleOpenStatus}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${formData.isOpen ? "bg-emerald-500" : "bg-slate-300"}`}
+                >
+                  <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${formData.isOpen ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
               </div>
             </div>
           </Card>

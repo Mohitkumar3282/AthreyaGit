@@ -96,6 +96,7 @@ const DashboardLayout = ({ children, navItems, title }) => {
         audio.muted = false;
         audio.volume = 1;
         audio.play().catch(() => { });
+        try { navigator.vibrate?.([700, 300, 700, 300, 700]); } catch { /* not supported */ }
 
         if (!ringtoneRetryTimerRef.current) {
             ringtoneRetryTimerRef.current = setInterval(() => {
@@ -121,6 +122,34 @@ const DashboardLayout = ({ children, navItems, title }) => {
             document.addEventListener('keydown', unlockPlayback);
         }
     };
+
+    // Android app (WebView) blocks sound that doesn't start from a tap, so the
+    // first new-order alert was often silent. Start the ringtone muted on the
+    // first tap after the app opens: from then on it may play without a tap.
+    useEffect(() => {
+        if (typeof document === 'undefined') return undefined;
+        const events = ['pointerdown', 'touchstart', 'keydown'];
+        const prime = () => {
+            events.forEach((e) => document.removeEventListener(e, prime, true));
+            if (newOrderAlertRef.current) return; // ringing for a real alert already
+            const a = getOrderRingtone();
+            if (!a.paused) return;
+            a.muted = true;
+            const p = a.play();
+            const done = () => {
+                if (!newOrderAlertRef.current) {
+                    a.pause();
+                    a.currentTime = 0;
+                }
+                a.muted = false;
+            };
+            if (p && typeof p.then === 'function') p.then(done).catch(() => { a.muted = false; });
+            else done();
+        };
+        events.forEach((e) => document.addEventListener(e, prime, true));
+        return () => events.forEach((e) => document.removeEventListener(e, prime, true));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const stopOrderRingtone = () => {
         const audio = orderRingtoneRef.current;

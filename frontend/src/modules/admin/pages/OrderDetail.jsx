@@ -305,6 +305,14 @@ const OrderDetail = () => {
                                         </div>
                                     </div>
                                 )}
+                                {order.shopBillImage && (
+                                    <div>
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Bill Photo (uploaded by rider at pickup)</p>
+                                        <a href={order.shopBillImage} target="_blank" rel="noreferrer" className="block max-w-md rounded-2xl overflow-hidden ring-1 ring-slate-200 shadow-sm">
+                                            <img src={order.shopBillImage} alt="Pickup bill" className="w-full object-cover max-h-80" />
+                                        </a>
+                                    </div>
+                                )}
                                 <div className="p-4 bg-amber-50 ring-1 ring-amber-100/50 rounded-2xl flex items-center justify-between text-amber-800">
                                     <div>
                                         <p className="text-[10px] font-black uppercase tracking-widest text-amber-600">Collection details</p>

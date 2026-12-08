@@ -287,6 +287,9 @@ export function clearOnLogout({
     // Recently-typed PII on shared devices must not leak across accounts.
     rawRemove(STORAGE_KEYS.RECIPIENT_ADDRESS, { storage: 'local' });
     rawRemove(STORAGE_KEYS.RECENT_SEARCHES, { storage: 'local' });
+    if (!normalizedRole || normalizedRole === 'customer') {
+        rawRemove(STORAGE_KEYS.CUSTOMER_CONTACT, { storage: 'local' });
+    }
 
     if (clearGuestCart) rawRemove(STORAGE_KEYS.CART, { storage: 'local' });
     if (clearGuestWishlist) rawRemove(STORAGE_KEYS.WISHLIST, { storage: 'local' });

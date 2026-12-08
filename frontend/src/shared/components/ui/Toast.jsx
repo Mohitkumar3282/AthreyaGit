@@ -11,6 +11,18 @@ export const ToastProvider = ({ children }) => {
     // the top so they never cover its bottom slide buttons) hide this global
     // one while mounted — otherwise every toast appeared twice.
     const [ownToasterCount, setOwnToasterCount] = useState(0);
+    // On phones a bottom toast sat on top of the "Slide to Order" bar and
+    // blocked it for a few seconds — show toasts at the top there instead.
+    const [isPhone, setIsPhone] = useState(
+        () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches,
+    );
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const mq = window.matchMedia('(max-width: 1023px)');
+        const onChange = () => setIsPhone(mq.matches);
+        mq.addEventListener?.('change', onChange);
+        return () => mq.removeEventListener?.('change', onChange);
+    }, []);
     const showToast = (message, type = 'info') => {
         switch (type) {
             case 'success':
@@ -34,7 +46,7 @@ export const ToastProvider = ({ children }) => {
         <ToastContext.Provider value={{ showToast, setOwnToasterCount }}>
             {children}
             {ownToasterCount === 0 && (
-                <Toaster position="bottom-right" richColors closeButton />
+                <Toaster position={isPhone ? 'top-center' : 'bottom-right'} richColors closeButton />
             )}
         </ToastContext.Provider>
     );

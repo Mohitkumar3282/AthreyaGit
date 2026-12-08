@@ -5,7 +5,8 @@ import mongoose from "mongoose";
 import { invalidateSellerName } from "../services/entityNameCache.js";
 import { getShopStatus } from "../services/shopHoursService.js";
 import { deleteSellerAccount } from "../services/accountDeletionService.js";
-import { buildKey, getOrSet, getTTL, delPattern } from "../services/cacheService.js";
+import { buildKey, getOrSet, getTTL } from "../services/cacheService.js";
+import { clearSellerVisibilityCaches } from "../services/customerVisibilityService.js";
 import {
   computeSellerTxnBalances,
   loadSellerTransactions,
@@ -32,7 +33,8 @@ export const getNearbySellers = async (req, res) => {
         async () => {
           return Seller.find({
             isActive: true,
-            isVerified: true
+            isVerified: true,
+            manuallyClosed: { $ne: true }, // seller switched Offline
           }).lean();
         },
         getTTL("nearbySellers")
@@ -58,6 +60,7 @@ export const getNearbySellers = async (req, res) => {
         const sellers = await Seller.find({
           isActive: true,
           isVerified: true,
+          manuallyClosed: { $ne: true }, // seller switched Offline
           location: {
             $near: {
               $geometry: {
@@ -204,8 +207,10 @@ export const updateSellerProfile = async (req, res) => {
     if (storeFrontImage !== undefined) seller.storeFrontImage = storeFrontImage;
     if (storeInteriorImages !== undefined) seller.storeInteriorImages = storeInteriorImages;
     if (businessDescription !== undefined) seller.businessDescription = businessDescription;
-    // storeTimings and open/closed status are controlled by admin and applied
-    // automatically; seller edits to them are ignored.
+    // storeTimings are controlled by admin and applied automatically; seller
+    // edits to them are ignored. The seller's own Online/Offline switch
+    // (sent as `isOpen`) pauses the shop: Offline hides it from customers
+    // until the seller turns it back on. Opening hours still apply when Online.
     if (contactNumber !== undefined) seller.contactNumber = contactNumber;
     if (minimumOrderAmount !== undefined) seller.minimumOrderAmount = Number(minimumOrderAmount);
     // deliveryFee / freeDeliveryAbove are intentionally ignored: delivery
@@ -213,8 +218,12 @@ export const updateSellerProfile = async (req, res) => {
     if (hygieneAssured !== undefined) seller.hygieneAssured = Boolean(hygieneAssured);
     if (rating !== undefined) seller.rating = Number(rating);
     if (reviewCount !== undefined) seller.reviewCount = Number(reviewCount);
+    if (isOpen !== undefined) {
+      seller.manuallyClosed = !(isOpen === true || isOpen === "true");
+    }
     seller.isOpen = getShopStatus(seller).isOpen;
-    if (isActive !== undefined) seller.isActive = Boolean(isActive);
+    // `isActive` is the admin's switch (Admin -> Active Sellers): a seller
+    // cannot activate their own shop, so it is ignored here.
 
     // Validate and update geo data
     if (lat !== undefined && lng !== undefined) {
@@ -242,8 +251,9 @@ export const updateSellerProfile = async (req, res) => {
       console.warn("[Seller] Name cache invalidation failed:", err.message);
     });
 
-    // Invalidate nearby sellers cache so changes reflect immediately
-    delPattern(buildKey("sellers", "nearby_all", "*")).catch((err) => {
+    // Invalidate cached shop lists so changes (e.g. Online/Offline) reflect
+    // for customers immediately.
+    clearSellerVisibilityCaches().catch((err) => {
       console.warn("[Seller] Cache invalidation failed:", err.message);
     });
 

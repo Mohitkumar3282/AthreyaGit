@@ -57,10 +57,20 @@ axiosInstance.interceptors.request.use(
             }
         }
 
+        // Customer-only endpoints always carry the CUSTOMER login. Picking by
+        // the active portal sent the seller / rider token instead when the
+        // same phone was also logged in there (e.g. right after switching
+        // portals), and the server answered "Customer not found".
+        const isCustomerOnlyEndpoint = /^\/(customer|cart|wishlist)(\/|\?|$)/.test(url);
+        const customerToken = isCustomerOnlyEndpoint
+            ? getStoredAuthToken(STORAGE_KEYS.AUTH_CUSTOMER)
+            : null;
+
         // Primary: pick token from the active role (set by the router on mount).
         const activeRole = getActiveRole();
         const primaryStorageKey = ROLE_TO_STORAGE_KEY[activeRole];
-        let token = primaryStorageKey ? getStoredAuthToken(primaryStorageKey) : null;
+        let token = customerToken
+            || (primaryStorageKey ? getStoredAuthToken(primaryStorageKey) : null);
 
         // Fallback 1: URL-derived token (cross-portal calls, e.g. admin → /products).
         if (!token) {

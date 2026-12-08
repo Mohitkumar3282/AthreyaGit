@@ -1,6 +1,6 @@
 import Seller from "../models/seller.js";
 import { calculateDistance } from "../utils/helper.js";
-import { buildKey, getOrSet, getTTL } from "./cacheService.js";
+import { buildKey, getOrSet, getTTL, delPattern } from "./cacheService.js";
 
 const MAX_SELLER_SEARCH_DISTANCE_M = 100000;
 
@@ -29,10 +29,25 @@ function buildNearbySellersKey(lat, lng) {
   return buildKey("sellers", "nearby", `${rLat}:${rLng}`);
 }
 
+/**
+ * Customers see a shop only when admin has it Active and the seller has it
+ * Online. Shop lists are cached for a few minutes — call this after either
+ * switch changes so customers see the change right away.
+ */
+export async function clearSellerVisibilityCaches() {
+  await Promise.allSettled([
+    delPattern(buildKey("sellers", "nearby", "*")),
+    delPattern(buildKey("sellers", "nearby_all", "*")),
+    delPattern(buildKey("sellers", "all_active_all")),
+  ]);
+}
+
 export async function getNearbySellerIdsForCustomer(lat, lng) {
   const fetchFn = async () => {
     const sellers = await Seller.find({
+      // Admin "Active" switch AND the seller's own Online switch.
       isActive: true,
+      manuallyClosed: { $ne: true },
       location: {
         $near: {
           $geometry: {

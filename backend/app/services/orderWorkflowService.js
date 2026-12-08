@@ -65,6 +65,16 @@ export function isExpressOrder(order) {
   return Boolean(order?.orderType === "custom_pickup" || order?.expressService);
 }
 
+/**
+ * Shop to Home and Cargo to Home: the parcel is collected from a shop / cargo
+ * office, not from the customer, so the rider proves the pickup with a photo
+ * of the bill (no pickup OTP is sent to the customer).
+ */
+export const BILL_PICKUP_EXPRESS_SERVICES = new Set(["shop_to_home", "cargo_to_home"]);
+export function usesBillPhotoPickup(order) {
+  return isExpressOrder(order) && BILL_PICKUP_EXPRESS_SERVICES.has(order?.expressService);
+}
+
 const EXPRESS_SERVICE_LABELS = {
   home_to_home: "Home to Home Pickup",
   shop_to_home: "Shop to Home Pickup",
@@ -550,6 +560,7 @@ export async function sellerRejectAtomic(sellerId, orderId) {
     customerId: order.customer,
     userId: order.customer,
     sellerId: order.seller,
+    deliveryId: order.deliveryBoy,
     customerMessage: "Your order was cancelled by the seller.",
     sellerMessage: `Order #${order.orderId} was cancelled.`,
   });
@@ -761,6 +772,7 @@ export async function processSellerTimeoutJob({ orderId }) {
     customerId: updated.customer,
     userId: updated.customer,
     sellerId: updated.seller,
+    deliveryId: updated.deliveryBoy,
     customerMessage: "Your order was cancelled because seller did not accept in time.",
     sellerMessage: `Order #${updated.orderId} was cancelled due to timeout.`,
   });
@@ -862,6 +874,7 @@ export async function processDeliveryTimeoutJob({ orderId, attempt }) {
     customerId: updated.customer,
     userId: updated.customer,
     sellerId: updated.seller,
+    deliveryId: updated.deliveryBoy,
     customerMessage:
       "Order was cancelled because no delivery partner was available.",
     sellerMessage:
@@ -1096,6 +1109,7 @@ export async function customerCancelV2(customerId, orderId, reason) {
     customerId: updated.customer,
     userId: updated.customer,
     sellerId: updated.seller,
+    deliveryId: updated.deliveryBoy,
     customerMessage: "Your order has been cancelled successfully.",
     sellerMessage: `Order #${updated.orderId} was cancelled by customer.`,
   });
@@ -1337,10 +1351,11 @@ export async function confirmPickupAtomic(deliveryId, orderId, lat, lng) {
     throw err;
   }
 
-  // Athreya Express has no shop to vouch for the parcel — the rider must
-  // collect an OTP from the sender at the pickup address instead of a plain
-  // GPS confirm. Route them to requestPickupOtpAtomic/verifyPickupOtpAndConfirm.
-  if (isExpressOrder(order)) {
+  // Athreya Express Home to Home has no shop to vouch for the parcel — the
+  // rider collects an OTP from the sender instead (requestPickupOtpAtomic /
+  // verifyPickupOtpAndConfirm). Shop to Home / Cargo to Home use a bill photo.
+  const billPhotoPickup = usesBillPhotoPickup(order);
+  if (isExpressOrder(order) && !billPhotoPickup) {
     const err = new Error(
       "Athreya Express pickup requires OTP verification from the sender. Use the pickup OTP flow.",
     );
@@ -1349,17 +1364,24 @@ export async function confirmPickupAtomic(deliveryId, orderId, lat, lng) {
     throw err;
   }
 
-  // Regular orders only from here on (express bailed out above) — validate
-  // against the seller's shop location.
-  const seller = await Seller.findById(order.seller).select("location").lean();
-  const coords = seller?.location?.coordinates;
-  if (!Array.isArray(coords) || coords.length < 2) {
-    const err = new Error("Seller location not configured");
-    err.statusCode = 400;
-    throw err;
+  if (billPhotoPickup) {
+    // Shop to Home / Cargo to Home: the bill photo is the proof of pickup.
+    if (!order.shopBillImage) {
+      const err = new Error("Upload a photo of the bill before confirming pickup");
+      err.statusCode = 400;
+      err.code = "BILL_IMAGE_REQUIRED";
+      throw err;
+    }
+  } else {
+    // Regular orders — validate against the seller's shop location.
+    const seller = await Seller.findById(order.seller).select("location").lean();
+    const coords = seller?.location?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) {
+      const err = new Error("Seller location not configured");
+      err.statusCode = 400;
+      throw err;
+    }
   }
-  const [slng, slat] = coords;
-  const d = distanceMeters(lat, lng, slat, slng);
   /*
   if (d > PICKUP_RADIUS_M()) {
     const err = new Error(`Too far from store (>${PICKUP_RADIUS_M()}m)`);
@@ -2043,6 +2065,15 @@ export async function requestPickupOtpAtomic(deliveryId, orderId, lat, lng, accu
     throw err;
   }
 
+  if (usesBillPhotoPickup(order)) {
+    const err = new Error(
+      "No pickup OTP for Shop to Home / Cargo to Home — upload a photo of the bill and confirm pickup.",
+    );
+    err.statusCode = 409;
+    err.code = "BILL_PHOTO_PICKUP";
+    throw err;
+  }
+
   const prePickup = new Set([
     WORKFLOW_STATUS.DELIVERY_ASSIGNED,
     WORKFLOW_STATUS.PICKUP_READY,
@@ -2187,6 +2218,15 @@ export async function verifyPickupOtpAndConfirm(deliveryId, orderId, code) {
     const err = new Error("Pickup OTP is only required for Athreya Express orders");
     err.statusCode = 400;
     err.code = "NOT_EXPRESS_ORDER";
+    throw err;
+  }
+
+  if (usesBillPhotoPickup(order)) {
+    const err = new Error(
+      "No pickup OTP for Shop to Home / Cargo to Home — upload a photo of the bill and confirm pickup.",
+    );
+    err.statusCode = 409;
+    err.code = "BILL_PHOTO_PICKUP";
     throw err;
   }
 

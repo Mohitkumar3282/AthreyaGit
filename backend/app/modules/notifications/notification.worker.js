@@ -134,6 +134,7 @@ export async function deliverNotificationById(notificationId) {
           title: notification.title,
           body: notification.body || notification.message,
           message: notification.message,
+          type: notification.type,
           data: notification.data || {},
         },
       ),
