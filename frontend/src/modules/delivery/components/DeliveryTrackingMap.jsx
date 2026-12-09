@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
-import { Loader2, MapPin, Navigation } from "lucide-react";
+import { Crosshair, Loader2, LocateOff, MapPin, Maximize2, Navigation } from "lucide-react";
 import customerPin from "@/assets/customer-pin.png";
 import { deliveryApi } from "../services/deliveryApi";
 import storePin from "@/assets/store-pin.png";
-import {
-  getCachedDeliveryPartnerLocation,
-  saveDeliveryPartnerLocation,
-} from "../utils/deliveryLastLocation";
+import { getCachedDeliveryPartnerLocation } from "../utils/deliveryLastLocation";
+import { useLiveRiderLocation } from "../utils/useLiveRiderLocation";
 import { GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_SCRIPT_ID } from "@/core/services/googleMapsLoader";
 import { pickRiderHeading, useRiderMarkerIcon } from "@/shared/hooks/useRiderMarkerIcon";
 
@@ -22,6 +20,12 @@ const LOCATION_POST_INTERVAL_MS = 5000;
 const ON_ROUTE_TOLERANCE_M = 120;
 // After the rider pans the map, stop auto-following for this long.
 const USER_PAN_PAUSE_MS = 30 * 1000;
+// Navigation view: street-level zoom that follows the rider.
+const NAV_ZOOM = 17;
+// Glide the bike between GPS fixes instead of jumping (ms).
+const MARKER_GLIDE_MAX_MS = 1200;
+// Jumps longer than this are not animated (e.g. first real fix after a cached one).
+const MARKER_TELEPORT_M = 400;
 
 // Container style will be 100% to fill parent
 const containerStyle = {
@@ -160,29 +164,23 @@ const DeliveryTrackingMapComponent = ({
   onNavigate,
   // Optional heading for the address card (e.g. "Pick up from customer").
   destinationTitle,
+  // "overview": whole route in view (order page). "navigate": full-screen,
+  // street-level view that follows the rider like a navigation app.
+  mode = "overview",
 }) => {
+  const isNavigate = mode === "navigate";
   const mapRef = useRef(null);
   const routePolylineRef = useRef(null);
   const [mapInstance, setMapInstance] = useState(null);
-  const [rider, setRider] = useState(() => {
-    const c = getCachedDeliveryPartnerLocation();
-    return c ? { lat: c.lat, lng: c.lng } : null;
-  });
-  // Initialize riderRef from cache so fetchRoute works immediately on mount
-  const riderRef = useRef((() => {
-    const c = getCachedDeliveryPartnerLocation();
-    return c ? { lat: c.lat, lng: c.lng } : null;
-  })());
   const [routeData, setRouteData] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const lastFetchRef = useRef({ at: 0, phase: null, orderId: null });
   const routeOriginRef = useRef(null);
-  const watchIdRef = useRef(null);
   const lastLocationPostRef = useRef(0);
   const locationInFlightRef = useRef(false);
   const locationAbortRef = useRef(null);
-  // Phone GPS heading/speed, used for the scooter direction when off-route.
-  const gpsMotionRef = useRef({ heading: null, speed: null });
+  const orderIdRef = useRef(orderId);
+  orderIdRef.current = orderId;
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
@@ -192,55 +190,43 @@ const DeliveryTrackingMapComponent = ({
     libraries: GOOGLE_MAPS_LIBRARIES,
   });
 
-  useEffect(() => {
-    if (!navigator.geolocation) return undefined;
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const accuracy = pos.coords.accuracy;
-        const heading = pos.coords.heading;
-        const speed = pos.coords.speed;
-        
-        saveDeliveryPartnerLocation(lat, lng, accuracy);
-        gpsMotionRef.current = { heading, speed };
-        setRider({ lat, lng });
-        riderRef.current = { lat, lng };
-        
-        // Throttle location POSTs to once every 5s and skip if one is already in-flight
-        const now = Date.now();
-        if (now - lastLocationPostRef.current < LOCATION_POST_INTERVAL_MS) return;
-        if (locationInFlightRef.current) return;
-        lastLocationPostRef.current = now;
-        locationInFlightRef.current = true;
+  // Send the rider's position to the server (customer tracking), at most every 5s.
+  const postFix = useCallback(({ lat, lng, accuracy, heading, speed }) => {
+    const now = Date.now();
+    if (now - lastLocationPostRef.current < LOCATION_POST_INTERVAL_MS) return;
+    if (locationInFlightRef.current) return;
+    lastLocationPostRef.current = now;
+    locationInFlightRef.current = true;
+    if (locationAbortRef.current) locationAbortRef.current.abort();
+    const controller = new AbortController();
+    locationAbortRef.current = controller;
+    deliveryApi
+      .postLocation(
+        { lat, lng, accuracy, heading, speed, orderId: orderIdRef.current || null },
+        { signal: controller.signal, timeout: 8000 },
+      )
+      .catch(() => {})
+      .finally(() => {
+        locationInFlightRef.current = false;
+        if (locationAbortRef.current === controller) locationAbortRef.current = null;
+      });
+  }, []);
 
-        // Abort any previous stale request
-        if (locationAbortRef.current) locationAbortRef.current.abort();
-        const controller = new AbortController();
-        locationAbortRef.current = controller;
+  const { rider, motion: gpsMotion, status: gpsStatus } = useLiveRiderLocation(postFix);
+  // Kept in a ref so fetchRoute stays stable across GPS ticks.
+  const riderRef = useRef(rider);
+  riderRef.current = rider;
 
-        deliveryApi.postLocation(
-          { lat, lng, accuracy, heading, speed, orderId: orderId || null },
-          { signal: controller.signal, timeout: 8000 },
-        ).catch(() => {}).finally(() => {
-          locationInFlightRef.current = false;
-          if (locationAbortRef.current === controller) locationAbortRef.current = null;
-        });
-      },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
-    );
-    return () => {
-      if (watchIdRef.current != null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
+  useEffect(
+    () => () => {
       if (locationAbortRef.current) {
         locationAbortRef.current.abort();
         locationAbortRef.current = null;
       }
       locationInFlightRef.current = false;
-    };
-  }, [orderId]);
+    },
+    [],
+  );
 
   const routeAbortRef = useRef(null);
   const routeInFlightRef = useRef(false);
@@ -414,10 +400,10 @@ const DeliveryTrackingMapComponent = ({
         path: decodedPath,
         rider,
         destination: dest,
-        gpsHeading: gpsMotionRef.current.heading,
-        gpsSpeed: gpsMotionRef.current.speed,
+        gpsHeading: gpsMotion.heading,
+        gpsSpeed: gpsMotion.speed ?? (gpsMotion.heading != null ? 2 : null),
       }),
-    [decodedPath, rider, dest],
+    [decodedPath, rider, dest, gpsMotion.heading, gpsMotion.speed],
   );
   const riderMarkerIcon = useRiderMarkerIcon(isLoaded, riderHeading);
 
@@ -441,11 +427,12 @@ const DeliveryTrackingMapComponent = ({
     };
   }, [isLoaded]);
 
-  const mapCenter = useMemo(() => {
-    if (rider) return rider;
-    if (dest) return dest;
-    return { lat: 20.5937, lng: 78.9629 };
-  }, [rider, dest]);
+  // Only the first centre goes to <GoogleMap>: passing a centre that changes on
+  // every GPS fix made the map snap back and fight the rider's own panning.
+  // The camera effects below move the map from then on.
+  const [initialCenter] = useState(
+    () => riderRef.current || destinationForPhase(order, phase) || { lat: 20.5937, lng: 78.9629 },
+  );
 
   const onMapLoad = useCallback((map) => {
     mapRef.current = map;
@@ -502,21 +489,114 @@ const DeliveryTrackingMapComponent = ({
     routePolylineRef.current?.setPath(path);
   }, [linePath]);
 
-  // Camera: keep the rider, the remaining route and the destination in view.
-  // Pauses briefly after the rider drags the map so they can look around.
+  // Rider marker: a native marker that glides between GPS fixes (a React
+  // <Marker> re-rendered per frame would be far too heavy).
+  const riderMarkerRef = useRef(null);
+  const markerAnimRef = useRef(null);
+  useEffect(() => {
+    if (!isLoaded || !mapInstance || !window.google?.maps) return undefined;
+    const marker = new window.google.maps.Marker({
+      map: mapInstance,
+      zIndex: 1000,
+      title: "Your location",
+      clickable: false,
+      // A single, constantly moving marker renders smoother as a DOM image.
+      optimized: false,
+    });
+    riderMarkerRef.current = marker;
+    return () => {
+      if (markerAnimRef.current) cancelAnimationFrame(markerAnimRef.current.frame);
+      markerAnimRef.current = null;
+      marker.setMap(null);
+      riderMarkerRef.current = null;
+    };
+  }, [isLoaded, mapInstance]);
+
+  useEffect(() => {
+    if (riderMarkerIcon) riderMarkerRef.current?.setIcon(riderMarkerIcon);
+  }, [riderMarkerIcon, mapInstance]);
+
+  useEffect(() => {
+    const marker = riderMarkerRef.current;
+    if (!marker || !rider) return;
+    const target = new window.google.maps.LatLng(rider.lat, rider.lng);
+    const from = marker.getPosition();
+    if (markerAnimRef.current) cancelAnimationFrame(markerAnimRef.current.frame);
+    const jump = from
+      ? distanceMeters({ lat: from.lat(), lng: from.lng() }, rider)
+      : Infinity;
+    if (!from || jump == null || jump > MARKER_TELEPORT_M || jump < 0.5) {
+      marker.setPosition(target);
+      markerAnimRef.current = null;
+      return;
+    }
+    const now = performance.now();
+    // Glide over roughly the time since the previous fix (capped).
+    const duration = Math.min(
+      MARKER_GLIDE_MAX_MS,
+      Math.max(300, now - (markerAnimRef.current?.startedAt ?? now - MARKER_GLIDE_MAX_MS)),
+    );
+    const startLat = from.lat();
+    const startLng = from.lng();
+    const anim = { startedAt: now, frame: 0 };
+    const step = (t) => {
+      const k = Math.min(1, (t - now) / duration);
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
+      marker.setPosition(
+        new window.google.maps.LatLng(
+          startLat + (rider.lat - startLat) * e,
+          startLng + (rider.lng - startLng) * e,
+        ),
+      );
+      if (k < 1) anim.frame = requestAnimationFrame(step);
+    };
+    anim.frame = requestAnimationFrame(step);
+    markerAnimRef.current = anim;
+  }, [rider, mapInstance]);
+
+  // Remaining distance along the road (shrinks as the rider moves).
+  const remainingMeters = useMemo(() => {
+    if (routeData?.degraded) return null;
+    const spherical = window.google?.maps?.geometry?.spherical;
+    if (
+      spherical &&
+      linePath?.length > 1 &&
+      offRouteMeters != null &&
+      offRouteMeters <= ON_ROUTE_TOLERANCE_M
+    ) {
+      return spherical.computeLength(linePath);
+    }
+    const quoted = Number(routeData?.distanceMeters ?? routeData?.distance);
+    return Number.isFinite(quoted) && quoted > 0 ? quoted : null;
+  }, [linePath, offRouteMeters, routeData]);
+
+  // Camera.
+  //  - navigate: street-level, follows the rider on every fix (like Zomato /
+  //    Google Maps navigation). Dragging the map pauses following until the
+  //    rider taps "Re-centre".
+  //  - overview: rider + remaining route + destination stay in view; re-fits
+  //    when the rider leaves the visible area, and every 15s.
   const userPannedAtRef = useRef(0);
+  const [following, setFollowing] = useState(true);
   useEffect(() => {
     if (!mapInstance || !window.google?.maps) return undefined;
     const listener = mapInstance.addListener("dragstart", () => {
       userPannedAtRef.current = Date.now();
+      setFollowing(false);
     });
     return () => listener.remove();
   }, [mapInstance]);
 
+  // Overview mode resumes following by itself after a pause.
+  useEffect(() => {
+    if (following || isNavigate) return undefined;
+    const id = setTimeout(() => setFollowing(true), USER_PAN_PAUSE_MS);
+    return () => clearTimeout(id);
+  }, [following, isNavigate]);
+
   const fitRouteInView = useCallback(() => {
     const map = mapRef.current;
     if (!map || !window.google?.maps) return;
-    if (Date.now() - userPannedAtRef.current < USER_PAN_PAUSE_MS) return;
     const points = [...(linePath || [])];
     if (rider) points.push(new window.google.maps.LatLng(rider.lat, rider.lng));
     if (dest) points.push(new window.google.maps.LatLng(dest.lat, dest.lng));
@@ -527,23 +607,72 @@ const DeliveryTrackingMapComponent = ({
     const bounds = new window.google.maps.LatLngBounds();
     points.forEach((p) => bounds.extend(p));
     // Extra top padding leaves room for the address card.
-    map.fitBounds(bounds, { top: 96, right: 40, bottom: 40, left: 40 });
+    map.fitBounds(bounds, { top: 110, right: 40, bottom: 48, left: 40 });
   }, [linePath, rider, dest, focusOnRider500m]);
 
   const fitRouteInViewRef = useRef(fitRouteInView);
   fitRouteInViewRef.current = fitRouteInView;
 
-  // Fit once when the route (or destination) first appears / changes.
-  useEffect(() => {
-    fitRouteInViewRef.current();
-  }, [decodedPath, dest?.lat, dest?.lng, mapInstance]);
+  const followRider = useCallback((snapZoom = false) => {
+    const map = mapRef.current;
+    const r = riderRef.current;
+    if (!map || !r) return;
+    if (snapZoom || (map.getZoom() ?? 0) < NAV_ZOOM - 2) map.setZoom(NAV_ZOOM);
+    map.panTo(r);
+  }, []);
 
-  // Then keep following the rider periodically.
+  // Navigate: follow on every fix.
   useEffect(() => {
-    if (!isLoaded) return undefined;
+    if (!isNavigate || !following || !rider || !mapInstance) return;
+    followRider(false);
+  }, [isNavigate, following, rider, mapInstance, followRider]);
+
+  // Overview: fit when the route (or destination) first appears / changes.
+  useEffect(() => {
+    if (isNavigate) return;
+    fitRouteInViewRef.current();
+  }, [isNavigate, decodedPath, dest?.lat, dest?.lng, mapInstance]);
+
+  // Overview: re-fit as soon as the rider is about to leave the visible area.
+  useEffect(() => {
+    if (isNavigate || !following || !rider || !mapInstance) return;
+    const bounds = mapInstance.getBounds?.();
+    if (!bounds) return;
+    const ne = bounds.getNorthEast();
+    const sw = bounds.getSouthWest();
+    const padLat = (ne.lat() - sw.lat()) * 0.12;
+    const padLng = (ne.lng() - sw.lng()) * 0.12;
+    const inside =
+      rider.lat < ne.lat() - padLat &&
+      rider.lat > sw.lat() + padLat &&
+      rider.lng < ne.lng() - padLng &&
+      rider.lng > sw.lng() + padLng;
+    if (!inside) fitRouteInViewRef.current();
+  }, [isNavigate, following, rider, mapInstance]);
+
+  // Overview: and keep the remaining route framed periodically.
+  useEffect(() => {
+    if (!isLoaded || isNavigate || !following) return undefined;
     const id = setInterval(() => fitRouteInViewRef.current(), RECENTER_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [isLoaded]);
+  }, [isLoaded, isNavigate, following]);
+
+  const recenter = useCallback(() => {
+    userPannedAtRef.current = 0;
+    setFollowing(true);
+    if (isNavigate) followRider(true);
+    else fitRouteInViewRef.current();
+  }, [isNavigate, followRider]);
+
+  const showOverview = useCallback(() => {
+    setFollowing(false);
+    fitRouteInViewRef.current();
+  }, []);
+
+  const followingRef = useRef(following);
+  followingRef.current = following;
+  const isNavigateRef = useRef(isNavigate);
+  isNavigateRef.current = isNavigate;
 
   // Add resize observer to handle dynamic height changes
   useEffect(() => {
@@ -552,9 +681,15 @@ const DeliveryTrackingMapComponent = ({
 
     const handleResize = () => {
       window.google.maps.event.trigger(map, 'resize');
-      // Re-fit rider + remaining route + destination after a size change.
+      // Re-frame after a size change (unless the rider is looking around).
       try {
-        fitRouteInViewRef.current();
+        if (!followingRef.current) return;
+        if (isNavigateRef.current) {
+          const r = riderRef.current;
+          if (r) map.panTo(r);
+        } else {
+          fitRouteInViewRef.current();
+        }
       } catch {
         /* ignore */
       }
@@ -614,24 +749,19 @@ const DeliveryTrackingMapComponent = ({
     <div className="relative w-full h-full overflow-hidden bg-slate-100">
       <GoogleMap
         mapContainerStyle={containerStyle}
-        center={mapCenter}
-        zoom={14}
+        center={initialCenter}
+        zoom={isNavigate ? NAV_ZOOM : 14}
         onLoad={onMapLoad}
         options={{
           disableDefaultUI: true,
           zoomControl: true,
+          gestureHandling: "greedy",
+          clickableIcons: false,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
         }}
       >
-        {rider && (
-          <Marker
-            position={rider}
-            title="Your location"
-            icon={riderMarkerIcon}
-          />
-        )}
         {dest && (
           <Marker
             position={dest}
@@ -665,8 +795,10 @@ const DeliveryTrackingMapComponent = ({
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
               {destinationInfo.title}
-              {routeData?.distanceMeters && !routeData?.degraded
-                ? ` · ${(Number(routeData.distanceMeters) / 1000).toFixed(1)} km`
+              {remainingMeters != null
+                ? remainingMeters < 1000
+                  ? ` · ${Math.max(0, Math.round(remainingMeters / 10) * 10)} m`
+                  : ` · ${(remainingMeters / 1000).toFixed(1)} km`
                 : ""}
             </p>
             {destinationInfo.name && (
@@ -686,8 +818,37 @@ const DeliveryTrackingMapComponent = ({
           )}
         </div>
       )}
+      {/* Map controls: back to following the rider / see the whole route. */}
+      <div className="absolute bottom-24 right-2 flex flex-col gap-2">
+        {!following && (
+          <button
+            type="button"
+            onClick={recenter}
+            className="flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg"
+          >
+            <Crosshair className="h-4 w-4" /> Re-centre
+          </button>
+        )}
+        {isNavigate && following && (
+          <button
+            type="button"
+            onClick={showOverview}
+            className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-lg border border-slate-200"
+          >
+            <Maximize2 className="h-4 w-4" /> Overview
+          </button>
+        )}
+      </div>
+      {gpsStatus !== "ok" && (
+        <div className="absolute bottom-2 left-2 right-28 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs font-semibold text-amber-900 shadow-sm">
+          <LocateOff className="h-4 w-4 shrink-0" />
+          {gpsStatus === "denied"
+            ? "Location is off. Allow location for this app to update your position."
+            : "Waiting for GPS… move to open sky if this stays."}
+        </div>
+      )}
       <div className="absolute bottom-2 right-2 bg-white/95 backdrop-blur px-2 py-1 rounded-md text-[13.5px] text-slate-600 font-bold border border-slate-200 shadow-sm">
-        {routeLoading ? "Updating route…" : "Tracking View"}
+        {routeLoading ? "Updating route…" : isNavigate ? "Navigation" : "Tracking View"}
       </div>
       {routeData?.degraded && (
         <div className="absolute top-24 left-2 bg-amber-50/95 text-amber-900 text-[13.5px] px-2 py-1 rounded border border-amber-200 max-w-[85%] leading-snug">
@@ -710,6 +871,7 @@ const DeliveryTrackingMap = memo(DeliveryTrackingMapComponent, (prevProps, nextP
   return (
     prevProps.orderId === nextProps.orderId &&
     prevProps.phase === nextProps.phase &&
+    prevProps.mode === nextProps.mode &&
     destPrev?.lat === destNext?.lat &&
     destPrev?.lng === destNext?.lng
   );

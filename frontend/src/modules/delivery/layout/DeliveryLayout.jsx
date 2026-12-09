@@ -171,7 +171,6 @@ const DeliveryLayout = () => {
       };
       events.forEach((e) => document.addEventListener(e, prime, true));
       return () => events.forEach((e) => document.removeEventListener(e, prime, true));
-      // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const stopOrderRingtone = () => {
@@ -313,13 +312,31 @@ const DeliveryLayout = () => {
     });
   }, []);
 
-  // No ringtone for new order requests (removed on request). The full-screen
-  // request pop-up and the push notification still alert the rider.
-  // stopOrderRingtone() stays so any sound started elsewhere is still cut off.
+  // Ring (and vibrate) while a new delivery request is on screen, so riders
+  // notice it even with the phone in a pocket. Stops on accept / decline /
+  // expiry (the pop-up closes), and after 60 s at most.
+  const RINGTONE_MAX_MS = 60 * 1000;
   useEffect(() => {
-    stopOrderRingtone();
-    return undefined;
-  }, [activeOrder]);
+    if (!activeOrder) {
+      stopOrderRingtone();
+      return undefined;
+    }
+    startOrderRingtone();
+    const vibrateTimer = setInterval(() => {
+      try { navigator.vibrate?.([700, 300, 700]); } catch { /* not supported */ }
+    }, 4000);
+    const capTimer = setTimeout(() => {
+      clearInterval(vibrateTimer);
+      stopOrderRingtone();
+    }, RINGTONE_MAX_MS);
+    return () => {
+      clearInterval(vibrateTimer);
+      clearTimeout(capTimer);
+      stopOrderRingtone();
+    };
+  // Restart only when a different request appears.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeOrder?.id, Boolean(activeOrder)]);
 
   useEffect(() => {
     return () => {

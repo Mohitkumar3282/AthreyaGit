@@ -256,9 +256,26 @@ const CheckoutPage = () => {
   const RECIPIENT_STORAGE_KEY = STORAGE_KEYS.RECIPIENT_ADDRESS;
 
   // Derived display values for primary delivery card
-  const displayName = savedRecipient?.name || currentAddress.name || "Add your name";
-  const displayPhone =
-    savedRecipient?.phone || currentAddress.phone || "Add phone number";
+  // Name + phone come from the customer's account; the checkout only asks
+  // for the address.
+  const accountContact = (() => {
+    const remembered = getRememberedCustomerContact();
+    return {
+      name: String(user?.name || "").trim() || String(remembered?.name || "").trim(),
+      phone:
+        String(user?.phone || "").replace(/\D/g, "").slice(-10) ||
+        String(remembered?.phone || "").replace(/\D/g, "").slice(-10),
+    };
+  })();
+  const displayName =
+    savedRecipient?.name ||
+    accountContact.name ||
+    currentAddress.name ||
+    (currentAddress.type ? `Deliver to ${currentAddress.type}` : "Delivery address");
+  const displayPhone = savedRecipient?.phone
+    || (accountContact.phone ? `+91 ${accountContact.phone}` : "")
+    || currentAddress.phone
+    || "";
   const displayAddress = savedRecipient
     ? `${savedRecipient.completeAddress}${savedRecipient.landmark ? `, ${savedRecipient.landmark}` : ""}${savedRecipient.pincode ? ` - ${savedRecipient.pincode}` : ""}`
     : currentAddress.address
@@ -301,6 +318,48 @@ const CheckoutPage = () => {
       phone: prev.phone || phone,
     }));
   }, [user?.name, user?.phone]);
+
+  // Show the customer's SAVED address straight away: the one at (or nearest
+  // to) the location they are using in the app, or their first saved address
+  // when no location is set yet. Otherwise the detected location is used.
+  const SAVED_ADDRESS_MATCH_KM = 1.5;
+  useEffect(() => {
+    if (addressChosenRef.current || savedRecipient) return;
+    const withPin = (locationSavedAddresses || []).filter(
+      (a) => String(a?.address || "").trim() && isValidLatLng(a?.location),
+    );
+    if (!withPin.length) return;
+    const lat = currentLocation?.latitude;
+    const lng = currentLocation?.longitude;
+    const hasArea =
+      !currentLocation?.isPlaceholder && Number.isFinite(lat) && Number.isFinite(lng);
+    let pick = null;
+    if (hasArea) {
+      let best = Infinity;
+      for (const a of withPin) {
+        const d = distanceKm(lat, lng, a.location.lat, a.location.lng);
+        if (d < best) {
+          best = d;
+          pick = a;
+        }
+      }
+      if (best > SAVED_ADDRESS_MATCH_KM) pick = null;
+    } else {
+      pick = withPin.find((a) => a.isCurrent) || withPin[0];
+    }
+    if (!pick) return;
+    addressChosenRef.current = true;
+    setCurrentAddress((prev) => ({
+      ...prev,
+      id: pick.id,
+      type: pick.label || "Home",
+      address: pick.address,
+      landmark: "",
+      city: "",
+      location: { lat: pick.location.lat, lng: pick.location.lng },
+      ...(pick.placeId ? { placeId: pick.placeId } : {}),
+    }));
+  }, [locationSavedAddresses, currentLocation?.latitude, currentLocation?.longitude, currentLocation?.isPlaceholder, savedRecipient]);
 
   // Until the customer picks an address, use the location they set in the app
   // (GPS / location search) — never the built-in placeholder location.
@@ -492,12 +551,7 @@ const CheckoutPage = () => {
   };
 
   const handleOpenEditAddress = () => {
-    const own = getOwnContact();
-    setEditAddressForm({
-      ...currentAddress,
-      name: currentAddress?.name || own.name,
-      phone: String(currentAddress?.phone || "").replace(/\D/g, "").slice(-10) || own.phone,
-    });
+    setEditAddressForm({ ...currentAddress });
     setIsEditAddressOpen(true);
   };
 
@@ -618,15 +672,6 @@ const CheckoutPage = () => {
   };
 
   const handleSaveEditedAddress = async () => {
-    const editPhone = String(editAddressForm.phone || "").replace(/\D/g, "").slice(-10);
-    if (!String(editAddressForm.name || "").trim()) {
-      showToast("Please enter your name", "error");
-      return;
-    }
-    if (editPhone.length !== 10) {
-      showToast("Please enter a 10-digit phone number", "error");
-      return;
-    }
     if (!String(editAddressForm.address || "").trim()) {
       showToast("Please enter the delivery address", "error");
       return;
@@ -701,10 +746,12 @@ const CheckoutPage = () => {
     }
 
     addressChosenRef.current = true;
+    const own = getOwnContact();
     setCurrentAddress({
       ...editAddressForm,
-      name: String(editAddressForm.name || "").trim(),
-      phone: editPhone,
+      // Contact stays the customer's own account details.
+      name: own.name || String(editAddressForm.name || "").trim(),
+      phone: own.phone || String(editAddressForm.phone || "").replace(/\D/g, "").slice(-10),
       ...(location ? { location } : {}),
       ...(placeId ? { placeId } : {}),
       ...(formattedAddress ? { formattedAddress } : {}),
@@ -1029,15 +1076,11 @@ const CheckoutPage = () => {
       return;
     }
     // Never send an order without the customer's own delivery details.
+    // Only the address is needed here: name + phone are the customer's
+    // account details (the server fills them in if the app has none yet).
     const orderAddress = buildAddressForOrder();
-    const orderPhone = String(orderAddress?.phone || "").replace(/\D/g, "");
-    const missing = [
-      !String(orderAddress?.name || "").trim() && "your name",
-      orderPhone.length < 10 && "a 10-digit phone number",
-      !String(orderAddress?.address || "").trim() && "the delivery address",
-    ].filter(Boolean);
-    if (missing.length) {
-      showToast(`Please add ${missing.join(", ")} to place the order`, "error");
+    if (!String(orderAddress?.address || "").trim()) {
+      showToast("Please add the delivery address to place the order", "error");
       if (!savedRecipient) handleOpenEditAddress();
       return;
     }
@@ -1561,33 +1604,6 @@ const CheckoutPage = () => {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="edit-name" className="text-xs font-semibold text-slate-700">Name</Label>
-                  <Input
-                    id="edit-name"
-                    value={editAddressForm.name || ""}
-                    onChange={(e) => setEditAddressForm((prev) => ({ ...prev, name: e.target.value }))}
-                    className="h-10"
-                    placeholder="Your name"
-                    autoComplete="name"
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="edit-phone" className="text-xs font-semibold text-slate-700">Phone number</Label>
-                  <Input
-                    id="edit-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={editAddressForm.phone || ""}
-                    onChange={(e) =>
-                      setEditAddressForm((prev) => ({ ...prev, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
-                    }
-                    className="h-10"
-                    placeholder="10-digit mobile number"
-                    autoComplete="tel-national"
-                  />
-                </div>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="edit-address" className="text-xs font-semibold text-slate-700">Address</Label>

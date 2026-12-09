@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import deliveryIcon from "@/assets/deliveryIcon.png";
 
 /*
@@ -127,41 +127,36 @@ export function useRiderMarkerIcon(isLoaded, headingDeg) {
   const step = Number.isFinite(headingDeg)
     ? (Math.round(headingDeg / STEP_DEG) * STEP_DEG) % 360
     : null;
-  const [icon, setIcon] = useState(undefined);
+  // The scooter picture, once decoded (needed to draw rotated copies).
+  const [img, setImg] = useState(null);
 
   useEffect(() => {
-    if (!isLoaded || !window.google?.maps) return undefined;
-    const { Size, Point } = window.google.maps;
-    if (step == null) {
-      setIcon({
-        url: deliveryIcon,
-        scaledSize: new Size(ICON_W, ICON_H),
-        anchor: new Point(ICON_W / 2, ICON_H / 2),
-      });
-      return undefined;
-    }
+    if (!isLoaded || img) return undefined;
     let cancelled = false;
     loadSourceImage()
-      .then((img) => {
-        if (cancelled) return;
-        setIcon({
-          url: rotatedIconUrl(img, step),
-          scaledSize: new Size(BOX, BOX),
-          anchor: new Point(BOX / 2, BOX / 2),
-        });
+      .then((loaded) => {
+        if (!cancelled) setImg(loaded);
       })
-      .catch(() => {
-        if (cancelled) return;
-        setIcon({
-          url: deliveryIcon,
-          scaledSize: new Size(ICON_W, ICON_H),
-          anchor: new Point(ICON_W / 2, ICON_H / 2),
-        });
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, step]);
+  }, [isLoaded, img]);
 
-  return icon;
+  return useMemo(() => {
+    if (!isLoaded || !window.google?.maps) return undefined;
+    const { Size, Point } = window.google.maps;
+    if (step == null || !img) {
+      return {
+        url: deliveryIcon,
+        scaledSize: new Size(ICON_W, ICON_H),
+        anchor: new Point(ICON_W / 2, ICON_H / 2),
+      };
+    }
+    return {
+      url: rotatedIconUrl(img, step),
+      scaledSize: new Size(BOX, BOX),
+      anchor: new Point(BOX / 2, BOX / 2),
+    };
+  }, [isLoaded, img, step]);
 }

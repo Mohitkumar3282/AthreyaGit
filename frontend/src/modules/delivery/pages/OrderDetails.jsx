@@ -939,6 +939,7 @@ const OrderDetails = () => {
                 phase={currentPhase}
                 order={order}
                 onRouteStatsChange={setRouteStats}
+                mode="navigate"
               />
             </div>
           </div>

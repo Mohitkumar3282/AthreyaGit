@@ -75,6 +75,27 @@ function normalizeAddress(address = {}) {
   return normalized;
 }
 
+/**
+ * The delivery contact is the customer's own account (name + phone they
+ * registered with); the checkout only asks for the address. Fill whatever the
+ * app did not send from the account so an order never goes out without them.
+ */
+async function withAccountContact(address = {}, customerId) {
+  const out = { ...(address || {}) };
+  const hasName = String(out.name || "").trim().length > 0;
+  const hasPhone = String(out.phone || "").replace(/\D/g, "").length >= 10;
+  if ((hasName && hasPhone) || !customerId) return out;
+  try {
+    const customer = await User.findById(customerId).select("name phone").lean();
+    if (!hasName && customer?.name) out.name = String(customer.name).trim();
+    if (!hasPhone && customer?.phone) out.phone = String(customer.phone).replace(/\D/g, "").slice(-10);
+  } catch {
+    // Keep what the app sent.
+  }
+  if (!String(out.name || "").trim()) out.name = "Customer";
+  return out;
+}
+
 function mapOrderItemsForPersistence(hydratedItems = []) {
   return hydratedItems.map((item) => ({
     product: item.productId,
@@ -384,6 +405,8 @@ export async function placeOrderAtomic({
     return { ...existingResult, duplicate: true };
   }
 
+  const addressWithContact = await withAccountContact(normalizedPayload.address, customerId);
+
   const session = await mongoose.startSession();
   try {
     session.startTransaction({
@@ -393,7 +416,7 @@ export async function placeOrderAtomic({
     });
 
     const paymentMode = normalizePaymentMode(normalizedPayload.paymentMode);
-    const normalizedAddress = normalizeAddress(normalizedPayload.address);
+    const normalizedAddress = normalizeAddress(addressWithContact);
     const idempotencyKeyExpiry = idempotencyKey
       ? new Date(Date.now() + IDEMPOTENCY_RECORD_TTL_MS)
       : null;
