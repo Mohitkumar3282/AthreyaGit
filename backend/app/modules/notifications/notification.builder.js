@@ -577,7 +577,13 @@ function eventData(eventType, payload = {}, role) {
     eventType,
     orderId,
     checkoutGroupId,
-    link: isSellerReturn ? `${getFrontendBaseUrl()}/seller/returns` : buildOrderLink(orderId, role),
+    link: isSellerReturn
+      ? `${getFrontendBaseUrl()}/seller/returns`
+      : eventType === NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST && orderId
+        // A request the rider has not accepted yet: open the dashboard, which
+        // shows this order's Accept / Reject pop-up (not its details page).
+        ? `${getFrontendBaseUrl()}/delivery/dashboard?offer=${encodeURIComponent(orderId)}`
+        : buildOrderLink(orderId, role),
     ...(payload.data || {}),
   };
 }

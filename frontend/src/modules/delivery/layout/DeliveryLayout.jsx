@@ -214,10 +214,11 @@ const DeliveryLayout = () => {
   const applyFromBroadcastPayload = useCallback((payload) => {
     if (!payload?.orderId) return false;
     if (activeOrderRef.current) return true;
+    // Accepted / rejected / expired already on this phone.
     if (shownOrderIdsRef.current.has(payload.orderId)) return true;
-
-    shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(payload.orderId);
-    markIncomingOrderHandled(payload.orderId);
+    // NOTE: showing the pop-up does not mark the order handled — only
+    // accept / reject / time-out do. Otherwise a refresh (or opening the app
+    // from the notification) made a still-open request vanish.
 
     const p = payload.preview;
     if (
@@ -258,10 +259,13 @@ const DeliveryLayout = () => {
     return true;
   }, []);
 
-  const applyAvailableOrdersList = useCallback((availableOrders) => {
+  const applyAvailableOrdersList = useCallback((availableOrders, preferOrderId = null) => {
     setAvailableOrdersCount(availableOrders.length);
-    if (activeOrderRef.current) return;
-    const newOrder = availableOrders.find((o) => {
+    if (activeOrderRef.current) return false;
+    const candidates = preferOrderId
+      ? availableOrders.filter((o) => o.orderId === preferOrderId)
+      : availableOrders;
+    const newOrder = candidates.find((o) => {
       if (shownOrderIdsRef.current.has(o.orderId)) return false;
       if (
         o.deliverySearchExpiresAt &&
@@ -271,9 +275,7 @@ const DeliveryLayout = () => {
       }
       return true;
     });
-    if (!newOrder) return;
-    shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(newOrder.orderId);
-    markIncomingOrderHandled(newOrder.orderId);
+    if (!newOrder) return false;
     const total = newOrder.pricing?.total || 0;
     const isReturnPickup = newOrder.isReturnPickup || false;
     const isExpress = newOrder.orderType === "custom_pickup";
@@ -310,6 +312,7 @@ const DeliveryLayout = () => {
       expressService: newOrder.expressService || null,
       items: newOrder.items || [],
     });
+    return true;
   }, []);
 
   // Ring (and vibrate) while a new delivery request is on screen, so riders
@@ -767,6 +770,57 @@ const DeliveryLayout = () => {
     });
   }, [user?.isOnline, suppressIncomingModal]);
 
+  // Opened from a "New Delivery Request" notification
+  // (/delivery/dashboard?offer=<orderId>): show that order's Accept / Reject
+  // pop-up right away, or say it is gone if another rider took it / it expired.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const offer = params.get("offer");
+    if (!offer) return undefined;
+    let cancelled = false;
+    const clearParam = () => {
+      params.delete("offer");
+      const rest = params.toString();
+      navigate({ pathname: location.pathname, search: rest ? `?${rest}` : "" }, { replace: true });
+    };
+    if (activeOrderRef.current?.id === offer) {
+      clearParam();
+      return undefined;
+    }
+    if (shownOrderIdsRef.current.has(offer)) {
+      // Already accepted / rejected on this phone.
+      clearParam();
+      return undefined;
+    }
+    (async () => {
+      let list = null;
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        try {
+          const res = await deliveryApi.getAvailableOrders({}, { timeout: 15000 });
+          if (res?.data?.success) {
+            list = res.data.results || res.data.result || [];
+            break;
+          }
+        } catch {
+          /* retry below */
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      if (cancelled) return;
+      if (list) {
+        const opened = applyAvailableOrdersList(list, offer);
+        if (!opened && activeOrderRef.current?.id !== offer) {
+          toast.info("This order is no longer available. It was taken by another rider or the request expired.");
+        }
+      }
+      clearParam();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
+
   // Notifications safety-net polling.
   //
   // Same idea as the available-orders poll above but slower (~25s) since
@@ -810,8 +864,6 @@ const DeliveryLayout = () => {
           if (!isIncomingOrderType || n.isRead || !n.data?.orderId) continue;
           const oid = n.data.orderId;
           if (shownOrderIdsRef.current.has(oid)) continue;
-          shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(oid);
-          markIncomingOrderHandled(oid);
 
           const fromStored = applyFromBroadcastPayload({
             orderId: oid,
