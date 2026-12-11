@@ -15,6 +15,7 @@ import {
   getAvailableOrders,
   acceptOrder,
   skipOrder,
+  getDeliveryOfferStatus,
   requestReturn,
   getReturnDetails,
   getSellerReturns,
@@ -234,6 +235,12 @@ router.put(
   verifyToken,
   allowRoles("admin", "delivery"),
   acceptOrder,
+);
+router.get(
+  "/offer-status/:orderId",
+  verifyToken,
+  allowRoles("admin", "delivery"),
+  getDeliveryOfferStatus,
 );
 router.put(
   "/skip/:orderId",

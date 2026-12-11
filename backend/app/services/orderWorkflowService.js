@@ -807,11 +807,15 @@ export async function processDeliveryTimeoutJob({ orderId, attempt }) {
     const deliveryMs = DEFAULT_DELIVERY_TIMEOUT_MS();
     const nextExpiry = new Date(now.getTime() + deliveryMs);
 
-    await Order.findOneAndUpdate(
+    // Compare-and-set on the deadline we just read: if the queue worker and
+    // the sweeper both pick up the same expired attempt, only one retries.
+    const advanced = await Order.findOneAndUpdate(
       {
         orderId,
         workflowVersion: { $gte: 2 },
         workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+        deliveryBoy: null,
+        deliverySearchExpiresAt: order.deliverySearchExpiresAt,
       },
       {
         $set: {
@@ -823,7 +827,9 @@ export async function processDeliveryTimeoutJob({ orderId, attempt }) {
           },
         },
       },
+      { new: true },
     );
+    if (!advanced) return;
 
     await scheduleDeliveryTimeoutJob(orderId, currentAttempt + 1);
 

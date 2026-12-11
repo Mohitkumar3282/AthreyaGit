@@ -512,6 +512,27 @@ async function main() {
       if (!isComponentEnabled('http')) {
         await startHealthCheckServer();
       }
+    } else if (
+      isComponentEnabled('http') &&
+      String(process.env.ORDER_TIMEOUT_SWEEPER || '').toLowerCase() !== 'off'
+    ) {
+      // An API-only process (PROCESS_ROLE=api, and/or REDIS_DISABLED=true so
+      // the Bull timeout queues are no-ops) had nothing expiring orders:
+      // unanswered seller / rider requests stayed open for days, riders were
+      // never re-searched and kept getting stale requests. Run just the order
+      // timeout sweeper here. Same job name => same distributed lock as a
+      // real scheduler process, and its handlers update orders atomically.
+      registerScheduledJob(
+        'orderAutoCancelJob',
+        getOrderAutoCancelJobInterval(),
+        getOrderAutoCancelJobHandler()
+      );
+      await startScheduledJobs();
+      registerSchedulerStopper(stopScheduledJobs);
+      logger.info('Order timeout sweeper started in API process', {
+        intervalMs: getOrderAutoCancelJobInterval(),
+        role,
+      });
     }
 
     logger.info('Application started successfully', {

@@ -70,6 +70,18 @@ export function emitOrderStatusUpdate(orderId, payload, customerId) {
   // order as new (they only learned of it on their next 15 s poll, or never
   // if the order was handled by a device that was not polling).
   emitStatusToSellerRoom(orderId, body);
+
+  // A cancelled order must disappear from every rider's screen at once —
+  // close open request pop-ups and clear the stored request notifications,
+  // whichever path cancelled it (customer, seller, admin, timeout).
+  if (String(payload?.workflowStatus || "").toUpperCase() === "CANCELLED") {
+    retractDeliveryBroadcastForOrder(orderId, null, {
+      reason: "cancelled",
+      broadcastIfNoRecipients: false,
+    }).catch(
+      () => {},
+    );
+  }
 }
 
 // orderId -> sellerId, so a status burst for one order costs one lookup.
@@ -309,7 +321,12 @@ export async function emitDeliveryBroadcastNearLocation(location, payload, { exc
   }
 }
 
-export async function retractDeliveryBroadcastForOrder(orderId, winnerDeliveryId) {
+export async function retractDeliveryBroadcastForOrder(
+  orderId,
+  winnerDeliveryId,
+  { reason, broadcastIfNoRecipients = true } = {},
+) {
+  const why = reason || (winnerDeliveryId ? "taken" : "closed");
   const s = getIo();
   const winnerId = normalizeDeliveryId(winnerDeliveryId);
   const winnerObjectId =
@@ -325,6 +342,7 @@ export async function retractDeliveryBroadcastForOrder(orderId, winnerDeliveryId
       orderId,
       winnerDeliveryId: winnerId,
       acceptedByYou: true,
+      reason: "accepted_by_you",
       at: new Date().toISOString(),
     });
   }
@@ -345,10 +363,13 @@ export async function retractDeliveryBroadcastForOrder(orderId, winnerDeliveryId
       .lean();
 
     if (!notifications.length) {
-      if (s) {
+      // No rider was sent this request (e.g. a seller-timeout cancel), so no
+      // rider can have it on screen — don't ping every online rider.
+      if (s && broadcastIfNoRecipients) {
         s.to("delivery:online").emit("delivery:broadcast:withdrawn", {
           orderId,
           winnerDeliveryId: winnerId,
+          reason: why,
           at: new Date().toISOString(),
         });
       }
@@ -368,6 +389,7 @@ export async function retractDeliveryBroadcastForOrder(orderId, winnerDeliveryId
         s.to(`delivery:${recipientId}`).emit("delivery:broadcast:withdrawn", {
           orderId,
           winnerDeliveryId: winnerId,
+          reason: why,
           at: new Date().toISOString(),
         });
       }

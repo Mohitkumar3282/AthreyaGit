@@ -41,6 +41,20 @@ import { Languages } from "lucide-react";
 
 const getDeliveryToken = createSocketTokenReader(STORAGE_KEYS.AUTH_DELIVERY);
 
+/** Why a request pop-up closed on its own (server `reason`). */
+function offerClosedMessage(reason) {
+  switch (reason) {
+    case "cancelled":
+      return "This order was cancelled.";
+    case "expired":
+      return "This request has expired.";
+    case "closed":
+      return "This order is no longer available.";
+    default:
+      return "Another delivery partner accepted this order.";
+  }
+}
+
 /** Match server `deliverySearchExpiresAt` — progress bar + countdown stay aligned when modal opens late. */
 function secondsLeftUntilDeliveryExpiry(expiresAt) {
   if (!expiresAt) return 60;
@@ -267,6 +281,13 @@ const DeliveryLayout = () => {
       : availableOrders;
     const newOrder = candidates.find((o) => {
       if (shownOrderIdsRef.current.has(o.orderId)) return false;
+      // The list also carries orders already assigned to this rider — those
+      // are not requests. Only an order still looking for a rider, with a
+      // deadline that has not passed, gets the Accept / Reject pop-up.
+      if (o.workflowVersion >= 2 || o.workflowStatus) {
+        if (o.workflowStatus !== "DELIVERY_SEARCH") return false;
+        if (!o.deliverySearchExpiresAt) return false;
+      }
       if (
         o.deliverySearchExpiresAt &&
         secondsLeftUntilDeliveryExpiry(o.deliverySearchExpiresAt) <= 0
@@ -691,7 +712,7 @@ const DeliveryLayout = () => {
             },
           });
         } else {
-          toast.info("Another delivery partner accepted this order.");
+          toast.info(offerClosedMessage(payload?.reason));
         }
       }
       if (acceptedByMe && typeof window !== "undefined") {
@@ -865,13 +886,9 @@ const DeliveryLayout = () => {
           const oid = n.data.orderId;
           if (shownOrderIdsRef.current.has(oid)) continue;
 
-          const fromStored = applyFromBroadcastPayload({
-            orderId: oid,
-            preview: n.data.preview,
-            deliverySearchExpiresAt: n.data.deliverySearchExpiresAt,
-            type: n.data.type || (n.data.preview?.type),
-          });
-          if (fromStored) return;
+          // A stored notification may be days old (the order was taken,
+          // cancelled or expired since). Never open a pop-up from it
+          // directly — ask the server which requests are really still open.
           const r2 = await fetchAvailableOrders();
           if (cancelled || !r2?.data?.success) return;
           const list = r2.data.results || r2.data.result || [];
@@ -943,7 +960,7 @@ const DeliveryLayout = () => {
     fetchAvailableOrders,
   ]);
 
-  const skipOrder = useCallback(async () => {
+  const skipOrder = useCallback(async ({ timedOut = false } = {}) => {
     const current = activeOrderRef.current;
     if (!current || acceptInFlightRef.current) return;
     try {
@@ -961,10 +978,17 @@ const DeliveryLayout = () => {
       markIncomingOrderHandled(current.id);
       stopOrderRingtone();
       setActiveOrder(null);
-      toast.info("Order skipped");
+      if (timedOut) toast.error("Order request timed out");
+      else toast.info("Order skipped");
     } catch (error) {
       console.error("Delivery Alert - Skip failed:", error);
+      // Close it on this phone anyway; the server already moved on
+      // (expired / taken / cancelled), so don't offer it again.
+      shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(current.id);
+      markIncomingOrderHandled(current.id);
+      stopOrderRingtone();
       setActiveOrder(null);
+      if (timedOut) toast.error("Order request timed out");
     }
   }, []);
 
@@ -974,8 +998,7 @@ const DeliveryLayout = () => {
     const left = secondsLeftUntilDeliveryExpiry(activeOrder.expiresAt);
     if (left <= 0) {
       if (!acceptInFlightRef.current) {
-        skipOrder();
-        toast.error("Order request timed out");
+        skipOrder({ timedOut: true });
       }
       return undefined;
     }
@@ -987,13 +1010,50 @@ const DeliveryLayout = () => {
       if (next <= 0) {
         clearInterval(timer);
         if (!acceptInFlightRef.current) {
-          skipOrder();
-          toast.error("Order request timed out");
+          skipOrder({ timedOut: true });
         }
       }
     }, 1000);
     return () => clearInterval(timer);
   }, [activeOrder, skipOrder]);
+
+  // While a request is on screen, re-check it with the server every few
+  // seconds. The socket "withdrawn" event closes it instantly when another
+  // rider accepts or the order is cancelled — this catches the cases where
+  // that event never reached the phone (asleep / network drop / reconnect).
+  useEffect(() => {
+    const orderId = activeOrder?.id;
+    if (!orderId || activeOrder?.isReturnPickup) return undefined;
+    let stopped = false;
+    const check = async () => {
+      if (stopped || acceptInFlightRef.current) return;
+      try {
+        const res = await deliveryApi.getOfferStatus(orderId, { timeout: 8000 });
+        const st = res?.data?.result ?? res?.data?.data;
+        if (stopped || !st || st.open !== false) return;
+        if (acceptInFlightRef.current) return;
+        if (activeOrderRef.current?.id !== orderId) return;
+        shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
+        markIncomingOrderHandled(orderId);
+        stopOrderRingtone();
+        setActiveOrder(null);
+        if (st.reason === "accepted_by_you") {
+          toast.success("You accepted this order on another device.");
+          navigate(`/delivery/order-details/${orderId}`);
+        } else if (st.reason !== "skipped") {
+          toast.info(offerClosedMessage(st.reason));
+        }
+      } catch {
+        /* offline / 5xx — the countdown and socket still cover it */
+      }
+    };
+    check();
+    const timer = setInterval(check, 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [activeOrder?.id, activeOrder?.isReturnPickup, navigate]);
 
   const handleAcceptOrder = async () => {
     if (!activeOrder || acceptInFlightRef.current) return;

@@ -1052,6 +1052,16 @@ export const updateOrderStatus = async (req, res) => {
 
     await order.save();
 
+    if (status === "cancelled" && oldStatus !== "cancelled") {
+      // Update open customer / seller screens and close any rider request
+      // pop-up for this order (emitOrderStatusUpdate retracts on CANCELLED).
+      emitOrderStatusUpdate(
+        canonicalOrderId,
+        { status: "cancelled", workflowStatus: WORKFLOW_STATUS.CANCELLED },
+        order.customer,
+      );
+    }
+
     try {
       await invalidate(buildKey("orders", "customer", `${order.customer.toString()}:*`));
     } catch (cacheErr) {
@@ -2107,6 +2117,52 @@ export const acceptOrder = async (req, res) => {
 /* ===============================
    SKIP ORDER (Delivery Boy)
 ================================ */
+/**
+ * Is this delivery request still open for the calling rider? The rider app
+ * polls this while the Accept / Reject pop-up is on screen, so the pop-up
+ * closes even when the socket "withdrawn" event was missed (phone asleep,
+ * network drop) — e.g. another rider accepted, the order was cancelled or
+ * the accept window ran out.
+ */
+export const getDeliveryOfferStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { id: userId } = req.user;
+    const orderKey = orderMatchQueryFromRouteParam(orderId);
+    if (!orderKey) return handleResponse(res, 404, "Order not found");
+
+    const order = await Order.findOne(orderKey)
+      .select("orderId workflowStatus deliveryBoy deliverySearchExpiresAt skippedBy")
+      .lean();
+    if (!order) return handleResponse(res, 404, "Order not found");
+
+    const now = Date.now();
+    const mine = order.deliveryBoy && String(order.deliveryBoy) === String(userId);
+    let reason = null;
+    if (order.workflowStatus === WORKFLOW_STATUS.CANCELLED) reason = "cancelled";
+    else if (order.deliveryBoy) reason = mine ? "accepted_by_you" : "taken";
+    else if (order.workflowStatus !== WORKFLOW_STATUS.DELIVERY_SEARCH) reason = "closed";
+    else if (
+      !order.deliverySearchExpiresAt ||
+      new Date(order.deliverySearchExpiresAt).getTime() <= now
+    ) {
+      reason = "expired";
+    } else if ((order.skippedBy || []).some((id) => String(id) === String(userId))) {
+      reason = "skipped";
+    }
+
+    return handleResponse(res, 200, "Offer status", {
+      orderId: order.orderId,
+      open: reason === null,
+      reason,
+      workflowStatus: order.workflowStatus,
+      deliverySearchExpiresAt: order.deliverySearchExpiresAt || null,
+    });
+  } catch (error) {
+    return handleResponse(res, 500, error.message);
+  }
+};
+
 export const skipOrder = async (req, res) => {
   try {
     const { orderId } = req.params;

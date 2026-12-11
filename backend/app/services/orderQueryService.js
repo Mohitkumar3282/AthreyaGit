@@ -370,22 +370,27 @@ export async function fetchAvailableOrdersForDelivery({
 
   let v2Orders = [];
   if (showDeliveries) {
+    // A rider search is only open until its deadline. Expired searches stay
+    // in DELIVERY_SEARCH until the timeout job retries / cancels them, and
+    // must not be offered again (riders kept getting days-old requests).
+    const openSearch = { deliverySearchExpiresAt: { $gt: new Date() } };
     const v2OrdersRaw = await Order.find({
       workflowVersion: { $gte: 2 },
       $or: [
         {
           deliveryBoy: userId,
-          workflowStatus: {
-            $in: [
-              WORKFLOW_STATUS.DELIVERY_ASSIGNED,
-              WORKFLOW_STATUS.DELIVERY_SEARCH,
-            ],
-          },
+          workflowStatus: WORKFLOW_STATUS.DELIVERY_ASSIGNED,
+        },
+        {
+          deliveryBoy: userId,
+          workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+          ...openSearch,
         },
         {
           deliveryBoy: null,
           workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
           seller: { $in: sellerIds },
+          ...openSearch,
         },
         // Express jobs aren't tied to a nearby seller — filterV2OrdersByRadius
         // narrows these down by distance to the pickup point.
@@ -393,6 +398,7 @@ export async function fetchAvailableOrdersForDelivery({
           deliveryBoy: null,
           workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
           orderType: "custom_pickup",
+          ...openSearch,
         },
       ],
       skippedBy: { $nin: [userId] },

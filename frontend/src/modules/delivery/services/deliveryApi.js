@@ -29,6 +29,11 @@ export const deliveryApi = {
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
       },
     ),
+  getOfferStatus: (orderId, config = {}) =>
+    axiosInstance.get(
+      `/orders/offer-status/${encodeURIComponent(String(orderId))}`,
+      config,
+    ),
   skipOrder: (orderId) =>
     axiosInstance.put(`/orders/skip/${encodeURIComponent(String(orderId))}`),
   postLocation: (body, config = {}) =>
