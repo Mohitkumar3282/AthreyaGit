@@ -5,6 +5,79 @@
  * Flutter native wrapper via the WebView JavaScript channel.
  */
 
+/*
+ * One window.onFlutterResponse handler dispatches every reply. Each request
+ * used to swap that global handler for its own and restore the previous one
+ * when done; with two requests in flight (e.g. location + FCM token at app
+ * start) the first to finish restored a stale handler and the second reply was
+ * dropped. A lost FCM token meant the phone was never registered for pushes,
+ * so the user got no notifications while the app was closed.
+ */
+const pendingByType = new Map(); // response type -> Set<resolve>
+let userCallback = null;
+
+function dispatchResponse(response) {
+  const type = response?.type;
+  const waiters = type ? pendingByType.get(type) : null;
+  if (waiters && waiters.size) {
+    pendingByType.delete(type);
+    waiters.forEach((resolve) => resolve(response.data));
+  }
+  if (typeof userCallback === "function") {
+    try {
+      userCallback(response);
+    } catch (error) {
+      console.warn("[appZetoBridge] response callback failed", error);
+    }
+  }
+}
+
+function installDispatcher() {
+  if (typeof window === "undefined") return;
+  if (window.onFlutterResponse === dispatchResponse) return;
+  // Keep a handler some other code set directly, as the fallback callback.
+  if (typeof window.onFlutterResponse === "function" && !userCallback) {
+    userCallback = window.onFlutterResponse;
+  }
+  window.onFlutterResponse = dispatchResponse;
+}
+
+/** Ask Flutter for something and wait for the reply of `responseType`. */
+function request(action, responseType, timeoutMs) {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !window.Flutter) {
+      resolve(null);
+      return;
+    }
+    installDispatcher();
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const set = pendingByType.get(responseType);
+      if (set) {
+        set.delete(done);
+        if (!set.size) pendingByType.delete(responseType);
+      }
+      resolve(value ?? null);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    const alreadyAsked = pendingByType.has(responseType);
+    if (!alreadyAsked) pendingByType.set(responseType, new Set());
+    pendingByType.get(responseType).add(done);
+    // One native call serves every caller waiting for the same reply.
+    if (!alreadyAsked) {
+      try {
+        window.Flutter.postMessage(action);
+      } catch (error) {
+        console.warn("[appZetoBridge] postMessage failed", error);
+        done(null);
+      }
+    }
+  });
+}
+
 const appZetoBridge = {
   /**
    * Check if the app is running inside the Flutter WebView
@@ -20,6 +93,7 @@ const appZetoBridge = {
    */
   send: (action) => {
     if (window.Flutter) {
+      installDispatcher();
       window.Flutter.postMessage(action);
     } else {
       console.warn("Flutter context not found. Are you running inside the Flutter app?");
@@ -31,79 +105,22 @@ const appZetoBridge = {
    * @param {Function} callback - Function to handle the response
    */
   onResponse: (callback) => {
-    window.onFlutterResponse = (response) => {
-      // response format: { type: "camera_response", data: "base64..." }
-      callback(response);
-    };
+    // response format: { type: "camera_response", data: "base64..." }
+    userCallback = callback;
+    installDispatcher();
   },
 
   /**
    * Request FCM Token from Flutter and return it as a Promise
    * @returns {Promise<string|null>}
    */
-  getFcmToken: () => {
-    return new Promise((resolve) => {
-      if (!window.Flutter) {
-        resolve(null);
-        return;
-      }
-
-      // One-time listener for the token response
-      const originalOnResponse = window.onFlutterResponse;
-      window.onFlutterResponse = (response) => {
-        if (response.type === 'fcm_token_response') {
-          // Restore original listener if it existed
-          window.onFlutterResponse = originalOnResponse;
-          resolve(response.data);
-        } else if (originalOnResponse) {
-          // Pass other messages to the original listener
-          originalOnResponse(response);
-        }
-      };
-
-      window.Flutter.postMessage("get_fcm_token");
-
-      // Timeout after 10 seconds
-      setTimeout(() => {
-        if (window.onFlutterResponse !== originalOnResponse) {
-          window.onFlutterResponse = originalOnResponse;
-          resolve(null);
-        }
-      }, 10000);
-    });
-  },
+  getFcmToken: () => request("get_fcm_token", "fcm_token_response", 10000),
 
   /**
    * Request Location from Flutter and return it as a Promise
    * @returns {Promise<{lat: number, lng: number}|null>}
    */
-  getLocation: () => {
-    return new Promise((resolve) => {
-      if (!window.Flutter) {
-        resolve(null);
-        return;
-      }
-
-      const originalOnResponse = window.onFlutterResponse;
-      window.onFlutterResponse = (response) => {
-        if (response.type === 'location_response') {
-          window.onFlutterResponse = originalOnResponse;
-          resolve(response.data);
-        } else if (originalOnResponse) {
-          originalOnResponse(response);
-        }
-      };
-
-      window.Flutter.postMessage("get_location");
-
-      setTimeout(() => {
-        if (window.onFlutterResponse !== originalOnResponse) {
-          window.onFlutterResponse = originalOnResponse;
-          resolve(null);
-        }
-      }, 15000); // Higher timeout for GPS
-    });
-  }
+  getLocation: () => request("get_location", "location_response", 15000), // GPS can be slow
 };
 
 // --- Example Usage in React Component ---

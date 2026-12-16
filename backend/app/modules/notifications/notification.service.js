@@ -23,6 +23,14 @@ import {
   emitToDelivery,
 } from "../../services/orderSocketEmitter.js";
 
+/** Alerts that lose their value within a minute or two: send immediately. */
+const TIME_CRITICAL_EVENTS = new Set([
+  NOTIFICATION_EVENTS.NEW_ORDER,
+  NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST,
+  NOTIFICATION_EVENTS.DELIVERY_ASSIGNED,
+  NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED,
+].filter(Boolean));
+
 const notificationEmitter = new EventEmitter();
 const localDedupeStore = new Map();
 let listenerRegistered = false;
@@ -298,6 +306,31 @@ export async function notify(eventType, payload = {}) {
       // disabled (e.g. local dev / tests) we fall back to the legacy inline
       // call so behaviour is preserved end-to-end.
       const notificationIdStr = notificationDoc._id.toString();
+      // New-order alerts (shop accept window is ~60 s, rider requests expire
+      // quickly) are sent right away from this process. Queued jobs only go
+      // out if a worker process is running; a production API process
+      // defaults to PROCESS_ROLE=api (no worker), and then sellers / riders
+      // with the app closed never got a push. If the direct send fails the
+      // job is still queued, so retries keep working wherever a worker runs.
+      if (isRedisEnabled() && TIME_CRITICAL_EVENTS.has(eventType)) {
+        try {
+          await deliverNotificationById(notificationIdStr);
+          enqueued += 1;
+          notificationIds.push(notificationIdStr);
+          incrementCounter("notifications_total", {
+            status: "triggered",
+            eventType,
+            role: notification.role,
+          });
+          continue;
+        } catch (directError) {
+          logger.warn("Direct push for order alert failed, queueing for retry", {
+            notificationId: notificationIdStr,
+            eventType,
+            message: directError.message,
+          });
+        }
+      }
       const useQueue = isRedisEnabled();
 
       try {

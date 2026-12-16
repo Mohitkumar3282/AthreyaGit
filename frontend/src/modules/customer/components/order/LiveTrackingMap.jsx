@@ -24,6 +24,8 @@ const containerStyle = {
 };
 const RECENTER_INTERVAL_MS = 15000;
 const RIDER_FOCUS_RADIUS_M = 500;
+// After the customer pans the map, stop auto-framing for this long.
+const USER_PAN_PAUSE_MS = 30 * 1000;
 
 /** Delivery / rider search — not the same as waiting for seller acceptance */
 const SEARCHING_STATUSES = [
@@ -79,6 +81,10 @@ const LiveTrackingMap = memo(({
   const onMapLoad = useCallback((map) => {
     mapRef.current = map;
     setMapInstance(map);
+  }, []);
+  const onMapUnmount = useCallback(() => {
+    mapRef.current = null;
+    setMapInstance(null);
   }, []);
 
   const focusOnRider500m = useCallback((map, rider) => {
@@ -153,64 +159,125 @@ const LiveTrackingMap = memo(({
     };
   }, [isLoaded]);
 
-  // Calculate map center and bounds
-  const mapCenter = useMemo(() => {
-    if (riderLocation) return riderLocation;
+  // Only the first centre goes to <GoogleMap>. Passing a centre that changed on
+  // every rider update made the map snap back to the rider and fight the
+  // customer's own panning/zooming; the camera effects below move it instead.
+  const [initialCenter] = useState(() => {
+    if (hasValidLatLng(riderLocation)) return riderLocation;
     if (hasValidLatLng(activeTargetLocation)) return activeTargetLocation;
     return { lat: 20.5937, lng: 78.9629 };
-  }, [activeTargetLocation, riderLocation]);
+  });
 
-  // Fit bounds when locations or route change
+  // Latest positions for the camera helpers (kept in refs so the periodic
+  // re-frame does not restart on every rider update). Declared before the
+  // camera effects, so it runs first after each render.
+  const riderRef = useRef(null);
+  const targetRef = useRef(null);
+  const pathRef = useRef(null);
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !window.google) return;
+    riderRef.current = hasValidLatLng(riderLocation) ? riderLocation : null;
+    targetRef.current = hasValidLatLng(activeTargetLocation) ? activeTargetLocation : null;
+    pathRef.current = decodedPath;
+  });
 
-    if (hasValidLatLng(riderLocation)) {
-      focusOnRider500m(map, riderLocation);
-      return;
-    }
-    
+  // Frame the rider AND where they are heading (the store, or the customer's
+  // own address). Zooming to 500 m around the rider alone hid the customer's
+  // pin, so it looked like the map was not showing their location.
+  const fitToRiderAndTarget = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !window.google?.maps) return;
+    const rider = riderRef.current;
+    const target = targetRef.current;
     try {
+      if (rider && !target) {
+        focusOnRider500m(map, rider);
+        return;
+      }
       const bounds = new window.google.maps.LatLngBounds();
-      let hasPoints = false;
-      
-      // Add route points if available
-      if (decodedPath && decodedPath.length > 0) {
-        decodedPath.forEach((point) => bounds.extend(point));
-        hasPoints = true;
-      } else {
-        // Fallback to rider and current phase destination
-        if (riderLocation) {
-          bounds.extend(riderLocation);
-          hasPoints = true;
-        }
-        if (hasValidLatLng(activeTargetLocation)) {
-          bounds.extend(activeTargetLocation);
-          hasPoints = true;
-        }
+      let points = 0;
+      if (rider) {
+        bounds.extend(rider);
+        points += 1;
+      } else if (pathRef.current?.length) {
+        pathRef.current.forEach((p) => bounds.extend(p));
+        points += pathRef.current.length;
       }
-      
-      if (hasPoints) {
-        map.fitBounds(bounds, 60);
+      if (target) {
+        bounds.extend(target);
+        points += 1;
       }
+      if (points === 0) return;
+      if (points === 1) {
+        map.panTo(rider || target);
+        map.setZoom(16);
+        return;
+      }
+      // Room for the ETA card on top and the rider card at the bottom.
+      map.fitBounds(bounds, { top: 90, right: 40, bottom: riderName ? 110 : 40, left: 40 });
+      // Rider at the door: don't zoom in to building level.
+      if ((map.getZoom?.() ?? 0) > 17) map.setZoom(17);
     } catch (err) {
       console.error("Error fitting bounds:", err);
     }
-  }, [activeTargetLocation, riderLocation, decodedPath, focusOnRider500m]);
+  }, [focusOnRider500m, riderName]);
 
-  // Keep rider centered during live tracking with a smooth map pan.
+  // The customer moved the map: stop auto-framing for a while.
+  const [following, setFollowing] = useState(true);
   useEffect(() => {
-    if (!isLoaded || !mapRef.current || !hasValidLatLng(riderLocation)) return undefined;
+    if (!mapInstance || !window.google?.maps) return undefined;
+    const listener = mapInstance.addListener("dragstart", () => setFollowing(false));
+    return () => listener.remove();
+  }, [mapInstance]);
+  useEffect(() => {
+    if (following) return undefined;
+    const id = setTimeout(() => setFollowing(true), USER_PAN_PAUSE_MS);
+    return () => clearTimeout(id);
+  }, [following]);
 
-    const intervalId = setInterval(() => {
-      const map = mapRef.current;
-      if (!map || !hasValidLatLng(riderLocation)) return;
-      map.panTo(riderLocation);
-      focusOnRider500m(map, riderLocation);
-    }, RECENTER_INTERVAL_MS);
+  const hasRider = hasValidLatLng(riderLocation);
 
-    return () => clearInterval(intervalId);
-  }, [isLoaded, riderLocation?.lat, riderLocation?.lng, focusOnRider500m]);
+  // Frame once the map is ready, when the rider first appears, and when the
+  // phase target changes (store → customer).
+  useEffect(() => {
+    if (!mapInstance) return;
+    fitToRiderAndTarget();
+  }, [
+    mapInstance,
+    hasRider,
+    activeTargetLocation?.lat,
+    activeTargetLocation?.lng,
+    decodedPath,
+    fitToRiderAndTarget,
+  ]);
+
+  // Re-frame as soon as the rider is about to leave the visible area.
+  useEffect(() => {
+    if (!mapInstance || !following || !hasRider) return;
+    const bounds = mapInstance.getBounds?.();
+    if (!bounds) return;
+    const ne = bounds.getNorthEast();
+    const sw = bounds.getSouthWest();
+    const padLat = (ne.lat() - sw.lat()) * 0.15;
+    const padLng = (ne.lng() - sw.lng()) * 0.15;
+    const inside =
+      riderLocation.lat < ne.lat() - padLat &&
+      riderLocation.lat > sw.lat() + padLat &&
+      riderLocation.lng < ne.lng() - padLng &&
+      riderLocation.lng > sw.lng() + padLng;
+    if (!inside) fitToRiderAndTarget();
+  }, [mapInstance, following, hasRider, riderLocation?.lat, riderLocation?.lng, fitToRiderAndTarget]);
+
+  // And keep the rider + destination framed periodically while following.
+  useEffect(() => {
+    if (!mapInstance || !following) return undefined;
+    const id = setInterval(fitToRiderAndTarget, RECENTER_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [mapInstance, following, fitToRiderAndTarget]);
+
+  const recenter = useCallback(() => {
+    setFollowing(true);
+    fitToRiderAndTarget();
+  }, [fitToRiderAndTarget]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -353,15 +420,18 @@ const LiveTrackingMap = memo(({
       {/* Google Map */}
       <GoogleMap
         mapContainerStyle={containerStyle}
-        center={mapCenter}
+        center={initialCenter}
         zoom={14}
         onLoad={onMapLoad}
+        onUnmount={onMapUnmount}
         options={{
           disableDefaultUI: true,
           zoomControl: false,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
+          gestureHandling: "greedy",
+          clickableIcons: false,
         }}
       >
         {/* Rider Location Marker */}
@@ -493,6 +563,17 @@ const LiveTrackingMap = memo(({
             </div>
           </motion.div>
         </div>
+      )}
+
+      {/* The customer moved the map: bring the rider and destination back. */}
+      {!following && (
+        <button
+          type="button"
+          onClick={recenter}
+          className={`absolute ${riderName ? "bottom-24" : "bottom-10"} right-2 z-40 flex items-center gap-1.5 rounded-full bg-[#1a6e2e] px-3 py-2 text-[12px] font-bold text-white shadow-lg`}
+        >
+          <Navigation size={14} /> Re-centre
+        </button>
       )}
 
       {/* Location status indicator */}

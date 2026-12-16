@@ -174,7 +174,13 @@ export async function sendSmsOtp({ mobile, userType, purpose, ipAddress = "unkno
   }
 
   let otp = generateOTP(getOtpLength());
-  if (normalizedMobile === "6268423925" || normalizedMobile === "9111966732") {
+  // 9630938487 is a test number for customers and riders only, never admin/seller.
+  const isCustomerOrRider = userType === "Customer" || userType === "Delivery";
+  if (
+    normalizedMobile === "6268423925" ||
+    normalizedMobile === "9111966732" ||
+    (normalizedMobile === "9630938487" && isCustomerOrRider)
+  ) {
     otp = "1234";
   }
   const expiresAt = new Date(Date.now() + getExpiryMinutes() * 60 * 1000);

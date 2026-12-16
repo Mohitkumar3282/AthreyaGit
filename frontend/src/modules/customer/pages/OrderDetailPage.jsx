@@ -38,7 +38,12 @@ import {
 } from "lucide-react";
 import { customerApi } from "../services/customerApi";
 import { toast } from "sonner";
-import { subscribeToOrderLocation, subscribeToOrderTrail, subscribeToOrderRoute } from "@/core/services/trackingClient";
+import {
+  isNewerRiderLocation,
+  subscribeToOrderLocation,
+  subscribeToOrderTrail,
+  subscribeToOrderRoute,
+} from "@/core/services/trackingClient";
 import {
   useOrderIdentifiers,
   resolveOrderIdentifiers,
@@ -410,8 +415,7 @@ const OrderDetailPage = () => {
 
     console.log(`[OrderDetailPage] Setting up Firebase subscriptions for order ${trackingId}`);
     const offLocation = subscribeToOrderLocation(trackingId, (loc) => {
-      console.log(`[OrderDetailPage] Location update:`, loc);
-      setLiveLocation(loc);
+      setLiveLocation((prev) => (isNewerRiderLocation(prev, loc) ? loc : prev));
     });
     // Same position pushed over the app socket — keeps live tracking working
     // when the Firebase Realtime Database is unavailable.
@@ -422,7 +426,14 @@ const OrderDetailPage = () => {
         const lat = Number(payload.lat);
         const lng = Number(payload.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        setLiveLocation({ lat, lng, heading: payload.heading, lastUpdatedAt: payload.lastUpdatedAt });
+        const next = {
+          lat,
+          lng,
+          heading: Number.isFinite(Number(payload.heading)) ? Number(payload.heading) : null,
+          accuracy: Number.isFinite(Number(payload.accuracy)) ? Number(payload.accuracy) : null,
+          lastUpdatedAt: payload.lastUpdatedAt || null,
+        };
+        setLiveLocation((prev) => (isNewerRiderLocation(prev, next) ? next : prev));
       },
     );
     const offTrail = subscribeToOrderTrail(trackingId, (t) => {

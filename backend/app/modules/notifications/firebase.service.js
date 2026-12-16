@@ -59,6 +59,8 @@ function resolveImageUrl(payload = {}, data = {}) {
  * delivery request for riders. They go out at the highest priority and, if
  * the app defines a dedicated loud channel, on that channel.
  */
+const ORDER_ALERT_TTL_SECONDS = 10 * 60;
+
 const ORDER_ALERT_EVENTS = new Set([
   "NEW_ORDER",
   "NEW_DELIVERY_BROADCAST",
@@ -82,7 +84,9 @@ function nativeDeliveryOptions({ title, body, tag, image, eventType }) {
   return {
     android: {
       priority: "high",
-      ttl: 60 * 60 * 1000,
+      // A new-order alert is useless once the accept window has passed;
+      // don't let a phone that was offline ring for it much later.
+      ttl: isOrderAlert ? ORDER_ALERT_TTL_SECONDS * 1000 : 60 * 60 * 1000,
       notification: {
         title,
         body,
@@ -97,7 +101,16 @@ function nativeDeliveryOptions({ title, body, tag, image, eventType }) {
       },
     },
     apns: {
-      headers: { "apns-priority": "10" },
+      headers: {
+        "apns-priority": "10",
+        ...(isOrderAlert
+          ? {
+              "apns-expiration": String(
+                Math.floor(Date.now() / 1000) + ORDER_ALERT_TTL_SECONDS,
+              ),
+            }
+          : {}),
+      },
       payload: {
         aps: {
           sound: "default",

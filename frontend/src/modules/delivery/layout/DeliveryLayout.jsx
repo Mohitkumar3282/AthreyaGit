@@ -446,7 +446,7 @@ const DeliveryLayout = () => {
     }
   }, []);
 
-  const postLocationOnce = useCallback(async (lat, lng) => {
+  const postLocationOnce = useCallback(async (lat, lng, accuracy) => {
     if (locationRequestRef.current.inFlight) return;
     locationRequestRef.current.inFlight = true;
 
@@ -457,9 +457,11 @@ const DeliveryLayout = () => {
     locationRequestRef.current.controller = controller;
 
     try {
-      saveDeliveryPartnerLocation(lat, lng);
+      saveDeliveryPartnerLocation(lat, lng, accuracy);
+      const body = { lat, lng };
+      if (Number.isFinite(accuracy)) body.accuracy = accuracy;
       await deliveryApi.postLocation(
-        { lat, lng },
+        body,
         { signal: controller.signal, timeout: 10000 },
       );
     } catch {
@@ -611,18 +613,31 @@ const DeliveryLayout = () => {
       return undefined;
     }
 
-    const HEARTBEAT_MS = 30000;
+    // The server also forwards this heartbeat to the customer's live map for
+    // the rider's active orders, so keep it reasonably frequent.
+    const HEARTBEAT_MS = 15000;
+    // Cell-tower fixes (often 1-3 km off) must not overwrite a recent GPS fix.
+    const COARSE_ACCURACY_M = 500;
+    const GOOD_FIX_TRUST_MS = 60000;
     let lastPostAt = 0;
+    let lastGoodAt = 0;
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const accuracy = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null;
+        const now = Date.now();
+        if (accuracy != null && accuracy > COARSE_ACCURACY_M) {
+          if (now - lastGoodAt < GOOD_FIX_TRUST_MS) return;
+        } else {
+          lastGoodAt = now;
+        }
 
         // Always refresh the local cache so the map / route fetch always
         // has the freshest coords when they mount.
-        saveDeliveryPartnerLocation(lat, lng, pos.coords.accuracy);
+        saveDeliveryPartnerLocation(lat, lng, accuracy);
 
         if (
           typeof document !== "undefined" &&
@@ -631,17 +646,20 @@ const DeliveryLayout = () => {
           return;
         }
 
-        const now = Date.now();
         if (now - lastPostAt < HEARTBEAT_MS) return;
         lastPostAt = now;
-        postLocationOnce(lat, lng);
+        postLocationOnce(lat, lng, accuracy);
       },
       () => {
         /* permission denied / position unavailable — silently ignore;
            the rider just won't receive proximity matches until they
            grant location or move into a covered area. */
       },
-      { enableHighAccuracy: false, maximumAge: 15000, timeout: 30000 },
+      // High accuracy (GPS). Low accuracy returned network fixes that were
+      // hundreds of metres to kilometres off, and since this cache feeds the
+      // tracking map and the "arrived at store" check, riders and customers
+      // saw the bike in the wrong place.
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 },
     );
 
     return () => {

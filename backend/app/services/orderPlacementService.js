@@ -947,7 +947,17 @@ export async function placeOrderAtomic({
         customerId,
         userId: customerId,
       });
-      if (order.seller) {
+      // Ring the shop only when the order is actually waiting for it (COD).
+      // Online orders get their NEW_ORDER push from paymentService once the
+      // payment lands. Sending it here as well rang the shop for unpaid
+      // orders, and the 24 h dedupe then swallowed the real push sent after
+      // payment, so a seller with the app closed never heard about the order
+      // and it auto-cancelled. Express orders have no seller step at all.
+      if (
+        order.seller &&
+        shouldStartSellerWorkflow &&
+        order.orderType !== "custom_pickup"
+      ) {
         emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
           orderId: order.orderId,
           checkoutGroupId,

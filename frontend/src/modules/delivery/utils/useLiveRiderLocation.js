@@ -30,8 +30,16 @@ const WATCH_RESTART_DELAY_MS = 4000;
 const NATIVE_POLL_GAP_MS = 8000;
 // A fix this much worse than a recent good one is ignored...
 const POOR_ACCURACY_M = 150;
-// ...as long as that good fix is younger than this.
-const GOOD_FIX_TRUST_MS = 20000;
+// ...as long as that good fix is younger than this. (20s was too short: in a
+// WebView the GPS watch often stalls longer than that, and the next reading
+// was a coarse cell-tower fix that threw the bike hundreds of metres away.)
+const GOOD_FIX_TRUST_MS = 60000;
+// Cell-tower / Wi-Fi fixes (often 1-3 km off) are only used when we have had
+// no position at all for this long.
+const COARSE_ACCURACY_M = 1000;
+const COARSE_FALLBACK_AFTER_MS = 2 * 60 * 1000;
+// A reading whose own timestamp is older than this is a cached fix, not live.
+const STALE_FIX_MS = 30000;
 
 function bearingBetween(a, b) {
   const lat1 = (a.lat * Math.PI) / 180;
@@ -87,16 +95,36 @@ export function useLiveRiderLocation(onFix) {
 
     const accept = ({ lat, lng, accuracy, heading, speed, timestamp }) => {
       if (disposed || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (lat === 0 && lng === 0) return; // "null island": a failed native read
       const last = lastRef.current;
-      const at = Number.isFinite(timestamp) ? timestamp : Date.now();
-      // Never step back to an older reading.
-      if (last.at && at < last.at) return;
-      const acc = Number.isFinite(accuracy) ? accuracy : null;
+      const now = Date.now();
+      // Order readings by when they reached us. The fix's own timestamp is
+      // unreliable on many Android phones (GPS clock skew, other epochs);
+      // ordering by it froze the bike for good once a native/saved reading
+      // stamped with Date.now() got ahead of the GPS clock. It is only used
+      // to drop cached fixes that are clearly old, when it looks sane.
+      if (
+        Number.isFinite(timestamp) &&
+        Math.abs(now - timestamp) < 24 * 60 * 60 * 1000 &&
+        now - timestamp > STALE_FIX_MS
+      ) {
+        return;
+      }
+      const at = now;
+      const acc = Number.isFinite(accuracy) && accuracy > 0 ? accuracy : null;
       if (
         acc != null &&
         acc > POOR_ACCURACY_M &&
         last.goodAt &&
-        Date.now() - last.goodAt < GOOD_FIX_TRUST_MS
+        now - last.goodAt < GOOD_FIX_TRUST_MS
+      ) {
+        return;
+      }
+      if (
+        acc != null &&
+        acc > COARSE_ACCURACY_M &&
+        last.pos &&
+        now - last.at < COARSE_FALLBACK_AFTER_MS
       ) {
         return;
       }
@@ -212,6 +240,9 @@ export function useLiveRiderLocation(onFix) {
     // The layout keeps a background watcher that saves fixes to storage.
     const takeSavedFix = () => {
       const c = getCachedDeliveryPartnerLocation(STALL_MS * 2);
+      const lastPos = lastRef.current.pos;
+      // Skip our own last fix, which `accept` itself saved.
+      if (lastPos && c && lastPos.lat === c.lat && lastPos.lng === c.lng) return;
       if (c && c.savedAt > lastRef.current.at) {
         accept({ lat: c.lat, lng: c.lng, accuracy: c.accuracy, timestamp: c.savedAt });
       }

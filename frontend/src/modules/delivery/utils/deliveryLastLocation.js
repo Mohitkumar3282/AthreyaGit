@@ -9,6 +9,8 @@ const STORAGE_KEY = STORAGE_KEYS.DELIVERY_LAST_LOCATION;
 
 /** Default: accept cached coords up to this age for API calls (geofencing may reject very stale). */
 const DEFAULT_MAX_CACHE_AGE_MS = 20 * 60 * 1000; // 20 minutes
+/** Cached fixes less precise than this are re-read from the GPS first. */
+const PRECISE_CACHE_ACCURACY_M = 150;
 
 export function saveDeliveryPartnerLocation(lat, lng, accuracy) {
   if (
@@ -31,7 +33,7 @@ export function saveDeliveryPartnerLocation(lat, lng, accuracy) {
 
 /**
  * @param {number} [maxAgeMs] - ignore cache older than this
- * @returns {{ lat: number, lng: number, savedAt: number } | null}
+ * @returns {{ lat: number, lng: number, savedAt: number, accuracy: number|null } | null}
  */
 export function getCachedDeliveryPartnerLocation(
   maxAgeMs = DEFAULT_MAX_CACHE_AGE_MS,
@@ -66,14 +68,21 @@ export function getCurrentPositionWithCache(onSuccess, onHardFail, options = {})
   const maxCacheAgeMs =
     options.maxCacheAgeMs ?? DEFAULT_MAX_CACHE_AGE_MS;
 
-  // Check cache first for faster slider transactions
+  // Check cache first for faster slider transactions — but only a precise
+  // fix: a coarse network fix (often 1 km+ off) fails the store / customer
+  // distance checks even though the rider is standing right there.
   const cached = getCachedDeliveryPartnerLocation(maxCacheAgeMs);
-  if (cached) {
+  if (cached && (cached.accuracy == null || cached.accuracy <= PRECISE_CACHE_ACCURACY_M)) {
     onSuccess({ lat: cached.lat, lng: cached.lng, fromCache: true });
     // Still trigger geolocation in background to keep cache fresh, but do not block the UI
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => saveDeliveryPartnerLocation(pos.coords.latitude, pos.coords.longitude),
+        (pos) =>
+          saveDeliveryPartnerLocation(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            pos.coords.accuracy,
+          ),
         () => {},
         { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
       );
@@ -95,7 +104,7 @@ export function getCurrentPositionWithCache(onSuccess, onHardFail, options = {})
   const finishLive = (pos) => {
     const lat = pos.coords.latitude;
     const lng = pos.coords.longitude;
-    saveDeliveryPartnerLocation(lat, lng);
+    saveDeliveryPartnerLocation(lat, lng, pos.coords.accuracy);
     onSuccess({ lat, lng, fromCache: false });
   };
 

@@ -405,10 +405,13 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
         sellerId: order.seller,
       });
 
-      emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
-        orderId: order.orderId,
-        sellerId: order.seller,
-      });
+      // Express orders skip the seller and go straight to riders.
+      if (order.seller && order.orderType !== "custom_pickup") {
+        emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
+          orderId: order.orderId,
+          sellerId: order.seller,
+        });
+      }
     }
     await updateCheckoutGroupPaymentStatus(payment.checkoutGroupId, nextStatus);
     return;

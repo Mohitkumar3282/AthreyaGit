@@ -1,10 +1,11 @@
-import React, {
+import {
   createContext,
   useContext,
   useState,
   useEffect,
   useCallback,
   useMemo,
+  useRef,
 } from "react";
 import { customerApi } from "../services/customerApi";
 import { hasValidStoredAuthToken } from "@core/utils/authStorage";
@@ -14,65 +15,249 @@ const LocationContext = createContext(undefined);
 const STORAGE_KEY = STORAGE_KEYS.LOCATION;
 // "Not now" on the location popup hides it for this visit only (sessionStorage).
 const LOCATION_PROMPT_DISMISSED_KEY = "athreya_location_prompt_dismissed_visit";
-// 30 days — refresh the cached coordinates if a user comes back to a stale tab
-// after roughly a month so we don't keep serving locations from a previous
-// address indefinitely.
+// 30 days — drop a cached location the customer has not refreshed in a month.
 const LOCATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-export const LocationProvider = ({ children }) => {
-  // Default location (used until we can resolve a better one)
-  const [currentLocation, setCurrentLocation] = useState({
-    name: "214, Rajshri Palace Colony, Pipliyahana, Indore, Madhya Pradesh 452018, India",
-    time: "12-15 mins",
-    city: "Indore",
-    state: "Madhya Pradesh",
-    pincode: "452018",
-    latitude: 22.711140989838025,
-    longitude: 75.9001552518043,
-    // Built-in fallback, not the customer's real location. Any real location
-    // (GPS, search, saved/stored) replaces this object and drops the flag, so
-    // checkout never pre-fills this demo address as someone's delivery address.
-    isPlaceholder: true,
+// Automatic detection (like Google Maps / Rapido): every time the app is
+// opened the customer's live position replaces the remembered one.
+//  - cold start (app launched / page loaded): always detect
+//  - back from the background after this long: detect again
+const RESUME_REDETECT_MS = 5 * 60 * 1000;
+//  - ...or when the last detection is older than this (some Android WebViews
+//    never report the app as hidden, so the timer above never starts)
+const STALE_DETECTION_MS = 10 * 60 * 1000;
+// An address the customer picked by hand is kept for this long when they come
+// back from the background (cold starts still detect).
+const MANUAL_PICK_HOLD_MS = 30 * 60 * 1000;
+// A precise GPS fix replaces the quick first fix only if it moved this far.
+const REFINE_MIN_MOVE_M = 50;
+// Don't re-run reverse geocoding for a position this close to the shown one.
+const SAME_PLACE_M = 30;
+
+const DETECTING_NAME = "Detecting your location…";
+const SELECT_NAME = "Select your location";
+
+// No real location yet. Used to be a demo address in Indore with real
+// coordinates, so customers anywhere else saw Indore and Indore's shops until
+// they picked an address by hand.
+const PLACEHOLDER_LOCATION = Object.freeze({
+  name: DETECTING_NAME,
+  time: "12-15 mins",
+  city: "",
+  state: "",
+  pincode: "",
+  latitude: null,
+  longitude: null,
+  isPlaceholder: true,
+});
+
+function metersBetween(aLat, aLng, bLat, bLng) {
+  if (![aLat, aLng, bLat, bLng].every(Number.isFinite)) return Infinity;
+  const r = 6371000;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function readStoredLocation() {
+  const parsed = getJSON(STORAGE_KEY, null);
+  const addressName = parsed?.address || parsed?.name;
+  if (!parsed || !addressName) return null;
+  const latitude = Number(parsed.latitude);
+  const longitude = Number(parsed.longitude);
+  return {
+    name: addressName,
+    time: parsed.time || "12-15 mins",
+    city: parsed.city || "",
+    state: parsed.state || "",
+    pincode: parsed.pincode || "",
+    latitude: Number.isFinite(latitude) ? latitude : null,
+    longitude: Number.isFinite(longitude) ? longitude : null,
+    source: parsed.source || "manual",
+  };
+}
+
+/** One position from the browser, as a promise. */
+function browserPosition(options) {
+  return new Promise((resolve) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      resolve({ ok: false, code: 2, message: "Geolocation is not supported on this device" });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          ok: true,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        }),
+      (err) => resolve({ ok: false, code: err?.code, message: err?.message }),
+      options,
+    );
   });
+}
+
+/** Position from the Flutter app's native GPS, or null. */
+async function nativePosition() {
+  if (typeof window === "undefined" || !window.Flutter) return null;
+  try {
+    const { default: bridge } = await import("../../../lib/appZetoBridge");
+    const coords = await bridge.getLocation();
+    const lat = Number(coords?.lat ?? coords?.latitude);
+    const lng = Number(coords?.lng ?? coords?.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)) {
+      return { ok: true, lat, lng, accuracy: Number(coords?.accuracy) || null };
+    }
+  } catch {
+    /* fall back to the WebView's geolocation */
+  }
+  return null;
+}
+
+/** Address for a point (Google Geocoding). Falls back to plain coordinates. */
+async function addressForCoords(latitude, longitude, fallback) {
+  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  if (!apiKey) return { location: fallback, warning: "Maps key missing" };
+  try {
+    const params = new URLSearchParams({ latlng: `${latitude},${longitude}`, key: apiKey });
+    const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params}`);
+    if (!response.ok) throw new Error("Failed to fetch address from Google Maps");
+    const data = await response.json();
+    if (data.status === "REQUEST_DENIED") {
+      throw new Error(data.error_message || "Geocoding API rejected (check API key restrictions)");
+    }
+    if (data.status === "OVER_QUERY_LIMIT") throw new Error("Geocoding API quota exceeded");
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (!results.length) throw new Error(data.error_message || "No address found for current location");
+
+    // results[0] is often a bare Plus Code ("7J9W+XX") with no area name,
+    // which showed up as the customer's address. Prefer a real address and
+    // fill in missing parts (area, city, pincode) from the other results.
+    const ranked = [
+      ...results.filter((r) => !r.types?.includes("plus_code")),
+      ...results.filter((r) => r.types?.includes("plus_code")),
+    ];
+    const getComponent = (types) => {
+      for (const r of ranked) {
+        const c = (r.address_components || []).find((comp) =>
+          types.every((t) => comp.types.includes(t)),
+        );
+        if (c?.long_name) return c.long_name;
+      }
+      return undefined;
+    };
+
+    const premise = getComponent(["premise"]);
+    const neighborhood = getComponent(["neighborhood"]);
+    const sublocality =
+      getComponent(["sublocality_level_1"]) || getComponent(["sublocality"]);
+    const locality = getComponent(["locality"]);
+    const district = getComponent(["administrative_area_level_3"]) ||
+      getComponent(["administrative_area_level_2"]);
+    const state = getComponent(["administrative_area_level_1"]);
+    const pincode = getComponent(["postal_code"]);
+    const country = getComponent(["country"]);
+
+    const displayParts = [];
+    if (premise) displayParts.push(premise);
+    if (neighborhood) displayParts.push(neighborhood);
+    if (sublocality && sublocality !== neighborhood) displayParts.push(sublocality);
+    if (locality) displayParts.push(locality);
+    else if (district) displayParts.push(district);
+    const statePincode = [state, pincode].filter(Boolean).join(" ");
+    if (statePincode) displayParts.push(statePincode);
+    if (country) displayParts.push(country);
+
+    return {
+      location: {
+        ...fallback,
+        name: displayParts.join(", ") || ranked[0]?.formatted_address || fallback.name,
+        // Small towns often have no "locality" — use the next best area name.
+        city: locality || district || sublocality || fallback.city,
+        state: state || fallback.state,
+        pincode: pincode || fallback.pincode,
+      },
+    };
+  } catch (err) {
+    return { location: fallback, warning: err?.message || "Unable to fetch address" };
+  }
+}
+
+export const LocationProvider = ({ children }) => {
+  // Start from the remembered location (shown instantly), then replace it
+  // with the live one as soon as the device reports it.
+  const [currentLocation, setCurrentLocation] = useState(
+    () => readStoredLocation() || PLACEHOLDER_LOCATION,
+  );
 
   // Address list for drawer UI – will be hydrated from profile API.
   const [savedAddresses, setSavedAddresses] = useState([]);
 
   const [isFetchingLocation, setIsFetchingLocation] = useState(false);
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [locationError, setLocationError] = useState(null);
   const [showLocationPrompt, setShowLocationPrompt] = useState(false);
+  const [locationPromptReason, setLocationPromptReason] = useState(null);
+
+  const currentLocationRef = useRef(currentLocation);
+  currentLocationRef.current = currentLocation;
+  // Counts hand picks; lets a running detection notice one (clock-proof).
+  const manualPickSeqRef = useRef(0);
+  // Automatic-detection bookkeeping (see the detection section below).
+  const lastDetectAtRef = useRef(0);
+  const hiddenAtRef = useRef(0);
+  const detectInFlightRef = useRef(false);
+  // When the customer last chose an address by hand (drawer, search, saved).
+  const manualPickAtRef = useRef(
+    currentLocation?.source === "manual" ? Number(getJSON(STORAGE_KEY, null)?.savedAt) || 0 : 0,
+  );
 
   // Update the current location.
   // By default this does NOT change saved addresses; only explicit
   // address actions should touch the saved list.
-  const updateLocation = (
-    newLoc,
-    { persist = true, updateSavedHome = false } = {},
-  ) => {
-    setCurrentLocation(newLoc);
+  // `source`: "manual" (customer picked it) or "gps" (detected).
+  const updateLocation = useCallback(
+    (newLoc, { persist = true, updateSavedHome = false, source = "manual" } = {}) => {
+      const next = { ...newLoc, source };
+      delete next.isPlaceholder;
+      setCurrentLocation(next);
+      if (source === "manual" && persist) {
+        manualPickAtRef.current = Date.now();
+        manualPickSeqRef.current += 1;
+      }
 
-    if (updateSavedHome) {
-      setSavedAddresses((prev) =>
-        prev.map((addr) =>
-          addr.label === "Home" ? { ...addr, address: newLoc.name } : addr,
-        ),
-      );
-    }
+      if (updateSavedHome) {
+        setSavedAddresses((prev) =>
+          prev.map((addr) =>
+            addr.label === "Home" ? { ...addr, address: newLoc.name } : addr,
+          ),
+        );
+      }
 
-    if (persist) {
-      const payload = {
-        address: newLoc.name,
-        city: newLoc.city,
-        state: newLoc.state,
-        pincode: newLoc.pincode,
-        latitude: newLoc.latitude,
-        longitude: newLoc.longitude,
-        // Internal app properties
-        time: newLoc.time,
-      };
-      setJSON(STORAGE_KEY, payload, { ttlMs: LOCATION_TTL_MS });
-    }
-  };
+      if (persist) {
+        setJSON(
+          STORAGE_KEY,
+          {
+            address: newLoc.name,
+            city: newLoc.city,
+            state: newLoc.state,
+            pincode: newLoc.pincode,
+            latitude: newLoc.latitude,
+            longitude: newLoc.longitude,
+            time: newLoc.time,
+            source,
+            savedAt: Date.now(),
+          },
+          { ttlMs: LOCATION_TTL_MS },
+        );
+      }
+    },
+    [],
+  );
 
   const addAddress = (newAddress) => {
     setSavedAddresses((prev) => [
@@ -87,181 +272,67 @@ export const LocationProvider = ({ children }) => {
     ]);
   };
 
-  // Resolve location once using browser geolocation + Google Maps Geocoding.
-  // Must be called directly from a user gesture (click/tap) for the browser to show the permission prompt.
-  const fetchAndCacheLocation = () =>
-    new Promise((resolve) => {
-      if (
-        typeof window === "undefined" ||
-        !("navigator" in window) ||
-        !navigator.geolocation
-      ) {
-        resolve({
-          ok: false,
-          error: "Geolocation is not supported on this device",
-        });
-        return;
+  const fallbackFromCoords = (latitude, longitude) => {
+    const cur = currentLocationRef.current;
+    return {
+      name: `Lat ${Number(latitude).toFixed(5)}, Lng ${Number(longitude).toFixed(5)}`,
+      time: cur?.time || "12-15 mins",
+      // Never carry over the placeholder's empty / unrelated area details.
+      city: cur?.isPlaceholder ? "" : cur?.city || "",
+      state: cur?.isPlaceholder ? "" : cur?.state || "",
+      pincode: cur?.isPlaceholder ? "" : cur?.pincode || "",
+      latitude,
+      longitude,
+    };
+  };
+
+  /** Show a detected position: geocode it and make it the current location. */
+  const applyDetectedPosition = async (latitude, longitude) => {
+    const cur = currentLocationRef.current;
+    // Same place as what is shown (and it was detected, with a real name):
+    // just refresh the coordinates, skip the paid geocoding call.
+    if (
+      cur &&
+      !cur.isPlaceholder &&
+      cur.source === "gps" &&
+      !String(cur.name || "").startsWith("Lat ") &&
+      metersBetween(cur.latitude, cur.longitude, latitude, longitude) < SAME_PLACE_M
+    ) {
+      const loc = { ...cur, latitude, longitude };
+      updateLocation(loc, { persist: true, source: "gps" });
+      return { location: loc };
+    }
+    const { location, warning } = await addressForCoords(
+      latitude,
+      longitude,
+      fallbackFromCoords(latitude, longitude),
+    );
+    updateLocation(location, { persist: true, source: "gps" });
+    return { location, warning };
+  };
+
+  // "Use my current location" (a tap): one precise reading, then the address.
+  const fetchAndCacheLocation = async () => {
+    setIsFetchingLocation(true);
+    setLocationError(null);
+    try {
+      let pos = await nativePosition();
+      if (!pos) {
+        pos = await browserPosition({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
       }
-
-      setIsFetchingLocation(true);
-      setLocationError(null);
-
-      const fallbackFromCoords = (latitude, longitude) => ({
-        name: `Lat ${Number(latitude).toFixed(5)}, Lng ${Number(longitude).toFixed(5)}`,
-        time: "12-15 mins",
-        // Never fall back to the built-in placeholder's Indore city/pincode —
-        // it ended up inside real customers' delivery addresses.
-        city: currentLocation?.isPlaceholder ? "" : currentLocation?.city || "",
-        state: currentLocation?.isPlaceholder ? "" : currentLocation?.state || "",
-        pincode: currentLocation?.isPlaceholder ? "" : currentLocation?.pincode || "",
-        latitude,
-        longitude,
-      });
-
-      const handleLocationSuccess = async (latitude, longitude) => {
-        try {
-          // Always succeed with coordinates (needed for delivery fee calculation),
-          // even if reverse geocoding fails (key missing / quota / restrictions).
-          let liveLocation = fallbackFromCoords(latitude, longitude);
-
-          const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-
-          if (apiKey) {
-            const params = new URLSearchParams({
-              latlng: `${latitude},${longitude}`,
-              key: apiKey,
-            });
-
-            const response = await fetch(
-              `https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`,
-            );
-
-            if (!response.ok) {
-              throw new Error("Failed to fetch address from Google Maps");
-            }
-
-            const data = await response.json();
-
-            // Handle Google Geocoding API error responses
-            if (data.status === "REQUEST_DENIED") {
-              const msg =
-                data.error_message ||
-                "Geocoding API rejected (check API key restrictions)";
-              throw new Error(msg);
-            }
-            if (data.status === "OVER_QUERY_LIMIT") {
-              throw new Error("Geocoding API quota exceeded");
-            }
-            if (!data.results || data.results.length === 0) {
-              throw new Error(
-                data.error_message || "No address found for current location",
-              );
-            }
-
-            const components = data.results[0].address_components || [];
-
-            const getComponent = (types) =>
-              components.find((c) => types.every((t) => c.types.includes(t)))
-                ?.long_name;
-
-            // Build address from components to match: "214, Rajshri Palace Colony, Pipliyahana, Indore, Madhya Pradesh 452018, India"
-            const premise = getComponent(["premise"]);
-            const neighborhood = getComponent(["neighborhood"]);
-            const sublocality = getComponent([
-              "sublocality_level_1",
-              "sublocality",
-            ]);
-            const locality = getComponent(["locality"]);
-            const state = getComponent(["administrative_area_level_1"]);
-            const pincode = getComponent(["postal_code"]);
-            const country = getComponent(["country"]);
-
-            const displayParts = [];
-            if (premise) displayParts.push(premise);
-            if (neighborhood) displayParts.push(neighborhood);
-            if (sublocality && sublocality !== neighborhood)
-              displayParts.push(sublocality);
-            if (locality) displayParts.push(locality);
-
-            let statePincode = "";
-            if (state) statePincode += state;
-            if (pincode) statePincode += (statePincode ? " " : "") + pincode;
-            if (statePincode) displayParts.push(statePincode);
-
-            if (country) displayParts.push(country);
-
-            const friendlyName =
-              displayParts.join(", ") || data.results[0].formatted_address;
-
-            liveLocation = {
-              name: friendlyName,
-              time: "12-15 mins",
-              // Small towns often have no "locality" — use the next best area
-              // name instead of an unrelated city.
-              city:
-                locality ||
-                getComponent(["administrative_area_level_3"]) ||
-                getComponent(["administrative_area_level_2"]) ||
-                sublocality ||
-                liveLocation.city,
-              state: state || liveLocation.state,
-              pincode: pincode || liveLocation.pincode,
-              latitude: latitude,
-              longitude: longitude,
-            };
-          }
-
-          updateLocation(liveLocation, {
-            persist: true,
-            updateSavedHome: false,
-          });
-          resolve({ ok: true, location: liveLocation });
-        } catch (err) {
-          const loc = fallbackFromCoords(latitude, longitude);
-          updateLocation(loc, { persist: true, updateSavedHome: false });
-          resolve({
-            ok: true,
-            location: loc,
-            warning: err?.message || "Unable to fetch address",
-          });
-        } finally {
-          setIsFetchingLocation(false);
-        }
-      };
-
-      const handleLocationError = (error) => {
-        const message = typeof error === 'string' ? error : (error.message || "Location permission denied");
+      if (!pos.ok) {
+        const message = pos.message || "Location permission denied";
         setLocationError(message);
-        setIsFetchingLocation(false);
         // code: 1 = permission denied, 2 = position unavailable (GPS off), 3 = timeout
-        resolve({ ok: false, error: message, code: typeof error === "object" ? error?.code : undefined });
-      };
-
-      // Native Flutter Bridge
-      if (window.Flutter) {
-        import("../../../lib/appZetoBridge").then(async (m) => {
-          const appZetoBridge = m.default;
-          const coords = await appZetoBridge.getLocation();
-          if (coords && coords.lat && coords.lng) {
-            handleLocationSuccess(coords.lat, coords.lng);
-          } else {
-            handleLocationError("Native location failed");
-          }
-        }).catch(() => handleLocationError("Bridge not found"));
-        return;
+        return { ok: false, error: message, code: pos.code };
       }
-
-      // Standard Browser Geolocation
-      navigator.geolocation.getCurrentPosition(
-        (position) => handleLocationSuccess(position.coords.latitude, position.coords.longitude),
-        handleLocationError,
-        {
-          enableHighAccuracy: true,
-          timeout: 20000,
-          maximumAge: 0,
-        },
-      );
-    });
+      const { location, warning } = await applyDetectedPosition(pos.lat, pos.lng);
+      lastDetectAtRef.current = Date.now();
+      return { ok: true, location, ...(warning ? { warning } : {}) };
+    } finally {
+      setIsFetchingLocation(false);
+    }
+  };
 
   const refreshAddresses = useCallback(async () => {
     // Skip if user is not logged in – getProfile would 401 and trigger axios reload loop
@@ -306,21 +377,16 @@ export const LocationProvider = ({ children }) => {
   }, [refreshAddresses]);
 
   // ------------------------------------------------------------------
-  // Location check every time the app is opened / brought to the front.
+  // Automatic live-location detection, every time the app is opened.
   //
-  // Reasons for the popup:
-  //   "permission" — not allowed yet (browsers need a tap to ask)
-  //   "denied"     — blocked; must be re-enabled in phone/browser settings
-  //   "gps_off"    — allowed, but the phone's Location (GPS) is off
-  // "Not now" hides it for this visit only (sessionStorage), so it shows
-  // again the next time the customer opens the app.
+  // 1. A quick reading (cached / network, ~1 s) is shown straight away.
+  // 2. A precise GPS reading follows and replaces it if it moved.
+  // The browser asks for permission the first time by itself — no tap needed.
+  // A popup only appears when that is impossible:
+  //   "denied"  — location blocked for the app/site (fix in settings)
+  //   "gps_off" — allowed, but the phone's Location (GPS) is off / no fix
+  // "Not now" hides the popup for this visit only (sessionStorage).
   // ------------------------------------------------------------------
-  const [locationPromptReason, setLocationPromptReason] = useState(null);
-  const fetchLocationRef = React.useRef(null);
-  fetchLocationRef.current = fetchAndCacheLocation;
-  const hasRealLocationRef = React.useRef(false);
-  hasRealLocationRef.current = !currentLocation?.isPlaceholder;
-
   const promptDismissedThisVisit = () => {
     try {
       return window.sessionStorage.getItem(LOCATION_PROMPT_DISMISSED_KEY) === "1";
@@ -330,75 +396,135 @@ export const LocationProvider = ({ children }) => {
   };
 
   const openLocationPrompt = useCallback((reason) => {
+    if (reason && promptDismissedThisVisit()) return;
     setLocationPromptReason(reason);
     setShowLocationPrompt(Boolean(reason));
   }, []);
 
-  /** Ask the device for a position without changing the chosen location. */
-  const probeDeviceLocation = () =>
-    new Promise((resolve) => {
-      if (!navigator.geolocation) return resolve({ ok: false, code: 2 });
-      navigator.geolocation.getCurrentPosition(
-        () => resolve({ ok: true }),
-        (err) => resolve({ ok: false, code: err?.code }),
-        { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60 * 1000 },
-      );
-    });
+  const setPlaceholderName = (name) =>
+    setCurrentLocation((prev) => (prev?.isPlaceholder && prev.name !== name ? { ...prev, name } : prev));
 
-  const checkLocationOnOpen = useCallback(async () => {
-    if (promptDismissedThisVisit()) return;
+  const detectRef = useRef(null);
+  detectRef.current = async ({ trigger }) => {
+    if (detectInFlightRef.current) return;
+    if (typeof window === "undefined") return;
 
-    // Native app wrapper: its bridge handles the permission dialog itself.
-    if (window.Flutter) {
-      const result = await fetchLocationRef.current?.();
-      openLocationPrompt(result?.ok ? null : "gps_off");
+    const now = Date.now();
+    const onCheckout = window.location?.pathname?.startsWith("/checkout");
+    const hasRealLocation = !currentLocationRef.current?.isPlaceholder;
+    // Never swap the address under a customer who is checking out, and on a
+    // return from the background keep an address they picked by hand recently.
+    if (hasRealLocation && onCheckout) return;
+    if (
+      hasRealLocation &&
+      trigger === "resume" &&
+      now - manualPickAtRef.current < MANUAL_PICK_HOLD_MS
+    ) {
       return;
     }
-    if (!navigator.geolocation) return;
 
-    let state = null;
+    detectInFlightRef.current = true;
+    setIsDetectingLocation(true);
+    setPlaceholderName(DETECTING_NAME);
+    const pickSeqAtStart = manualPickSeqRef.current;
+    // The customer picked an address by hand while we were detecting.
+    const overtaken = () => manualPickSeqRef.current !== pickSeqAtStart;
+
     try {
-      state = (await navigator.permissions?.query({ name: "geolocation" }))?.state || null;
-    } catch {
-      state = null; // Permissions API not available (e.g. some iOS versions)
-    }
-
-    if (state === "denied") {
-      openLocationPrompt("denied");
-      return;
-    }
-    if (state === "granted") {
-      // Permission is on — make sure the phone's GPS actually works.
-      const probe = await probeDeviceLocation();
-      if (!probe.ok) {
-        openLocationPrompt(probe.code === 1 ? "denied" : "gps_off");
+      // Native app: its GPS, with the WebView's geolocation as fallback.
+      const native = await nativePosition();
+      if (native) {
+        if (!overtaken()) await applyDetectedPosition(native.lat, native.lng);
+        lastDetectAtRef.current = Date.now();
+        openLocationPrompt(null);
         return;
       }
-      openLocationPrompt(null);
-      // Fill in a real location only if the customer doesn't have one yet;
-      // never overwrite an address they picked themselves.
-      if (!hasRealLocationRef.current) fetchLocationRef.current?.();
-      return;
+      if (!navigator.geolocation) {
+        setPlaceholderName(SELECT_NAME);
+        return;
+      }
+
+      let state = null;
+      try {
+        state = (await navigator.permissions?.query({ name: "geolocation" }))?.state || null;
+      } catch {
+        state = null; // Permissions API not available (e.g. some iOS versions)
+      }
+      if (state === "denied") {
+        setPlaceholderName(SELECT_NAME);
+        openLocationPrompt("denied");
+        return;
+      }
+
+      // 1) Quick fix (asks for permission the first time).
+      const quick = await browserPosition({
+        enableHighAccuracy: false,
+        timeout: 8000,
+        maximumAge: 2 * 60 * 1000,
+      });
+      if (quick.ok && !overtaken()) {
+        await applyDetectedPosition(quick.lat, quick.lng);
+        lastDetectAtRef.current = Date.now();
+        openLocationPrompt(null);
+      }
+      if (!quick.ok && quick.code === 1) {
+        setPlaceholderName(SELECT_NAME);
+        openLocationPrompt("denied");
+        return;
+      }
+
+      // 2) Precise GPS fix.
+      const precise = await browserPosition({
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 0,
+      });
+      if (precise.ok) {
+        if (overtaken()) return;
+        const shown = currentLocationRef.current;
+        const moved = metersBetween(shown?.latitude, shown?.longitude, precise.lat, precise.lng);
+        if (!quick.ok || moved >= REFINE_MIN_MOVE_M) {
+          await applyDetectedPosition(precise.lat, precise.lng);
+        }
+        lastDetectAtRef.current = Date.now();
+        openLocationPrompt(null);
+        return;
+      }
+      if (quick.ok) return; // the quick fix is good enough
+
+      setPlaceholderName(SELECT_NAME);
+      openLocationPrompt(precise.code === 1 ? "denied" : "gps_off");
+    } finally {
+      detectInFlightRef.current = false;
+      setIsDetectingLocation(false);
     }
-    // "prompt" or unknown: we need a tap before the browser can ask.
-    if (!hasRealLocationRef.current || state === "prompt") {
-      openLocationPrompt("permission");
-    }
-  }, [openLocationPrompt]);
+  };
 
   useEffect(() => {
-    checkLocationOnOpen();
+    // Cold start: detect right away.
+    detectRef.current?.({ trigger: "open" });
 
-    const onVisible = () => {
-      if (document.visibilityState === "visible") checkLocationOnOpen();
+    const onReturn = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const now = Date.now();
+      const awayLongEnough =
+        hiddenAtRef.current && now - hiddenAtRef.current >= RESUME_REDETECT_MS;
+      const stale = now - lastDetectAtRef.current >= STALE_DETECTION_MS;
+      hiddenAtRef.current = 0;
+      if (awayLongEnough || stale) {
+        detectRef.current?.({ trigger: "resume" });
+      }
     };
-    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
 
-    // If the customer enables location in settings while the app is open,
-    // close the popup and pick up their location.
+    // Location switched on in settings while the app is open: pick it up.
     let permissionStatus = null;
     const onPermissionChange = () => {
-      if (permissionStatus?.state === "granted") checkLocationOnOpen();
+      if (permissionStatus?.state === "granted") detectRef.current?.({ trigger: "open" });
     };
     navigator.permissions
       ?.query({ name: "geolocation" })
@@ -409,10 +535,22 @@ export const LocationProvider = ({ children }) => {
       .catch(() => {});
 
     return () => {
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
       permissionStatus?.removeEventListener?.("change", onPermissionChange);
     };
-  }, [checkLocationOnOpen]);
+  }, []);
+
+  // While the "turn on location" popup is up, retry when the customer comes
+  // back from their phone settings.
+  useEffect(() => {
+    if (!showLocationPrompt) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") detectRef.current?.({ trigger: "open" });
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [showLocationPrompt]);
 
   const dismissLocationPrompt = () => {
     try {
@@ -420,40 +558,21 @@ export const LocationProvider = ({ children }) => {
     } catch {
       // Stays dismissed until the page reloads.
     }
-    openLocationPrompt(null);
+    setLocationPromptReason(null);
+    setShowLocationPrompt(false);
   };
 
   // Called from the popup button (a user tap, so the browser may show its dialog).
   const requestLocationPermission = async () => {
     const result = await fetchAndCacheLocation();
     if (result?.ok) {
-      openLocationPrompt(null);
+      setLocationPromptReason(null);
+      setShowLocationPrompt(false);
       return;
     }
-    openLocationPrompt(result?.code === 1 ? "denied" : "gps_off");
+    setLocationPromptReason(result?.code === 1 ? "denied" : "gps_off");
+    setShowLocationPrompt(true);
   };
-
-  // Restore the saved location on mount. GPS is requested only after the
-  // customer taps the first-launch prompt (browser permission requires a gesture).
-  useEffect(() => {
-    const parsed = getJSON(STORAGE_KEY, null);
-    const addressName = parsed?.address || parsed?.name;
-    if (parsed && addressName) {
-      updateLocation(
-        {
-          name: addressName,
-          time: parsed.time || "12-15 mins",
-          city: parsed.city,
-          state: parsed.state,
-          pincode: parsed.pincode,
-          latitude: parsed.latitude,
-          longitude: parsed.longitude,
-        },
-        { persist: false, updateSavedHome: false },
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Dynamic delivery ETA for the selected location.
   //
@@ -494,13 +613,14 @@ export const LocationProvider = ({ children }) => {
     addAddress,
     refreshAddresses,
     isFetchingLocation,
+    isDetectingLocation,
     locationError,
     refreshLocation: fetchAndCacheLocation,
     showLocationPrompt,
     requestLocationPermission,
     dismissLocationPrompt,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [currentLocation, savedAddresses, isFetchingLocation, locationError, refreshAddresses]);
+  }), [currentLocation, savedAddresses, isFetchingLocation, isDetectingLocation, locationError, refreshAddresses]);
 
   return (
     <LocationContext.Provider value={locationValue}>

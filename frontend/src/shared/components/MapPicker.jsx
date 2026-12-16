@@ -184,27 +184,48 @@ const MapPicker = ({
     fallbackToInitial = false,
   } = {}) => {
     if (navigator.geolocation) {
+      const applyPosition = (position) => {
+        clearCircleOverlay();
+        const newPos = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setCenter(newPos);
+        setMarker(newPos);
+        setAddress(""); // the pin moved: a previously searched address no longer applies
+        // The map keeps its own camera after load, so move it explicitly.
+        mapRef.current?.panTo?.(newPos);
+        if ((mapRef.current?.getZoom?.() ?? 0) < 16) mapRef.current?.setZoom?.(17);
+      };
+      const fail = () => {
+        if (fallbackToInitial && initialLocation) {
+          setCenter(initialLocation);
+          setMarker(initialLocation);
+          return;
+        }
+
+        if (!silent) {
+          alert("Unable to retrieve your location. Please select manually.");
+        }
+      };
+      // GPS first. Without options the browser used low-accuracy (Wi-Fi /
+      // cell) positioning, which put the pin hundreds of metres to
+      // kilometres away from the customer. Fall back to it only if GPS
+      // times out or is unavailable.
       navigator.geolocation.getCurrentPosition(
-        (position) => {
-          clearCircleOverlay();
-          const newPos = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-          };
-          setCenter(newPos);
-          setMarker(newPos);
-        },
-        () => {
-          if (fallbackToInitial && initialLocation) {
-            setCenter(initialLocation);
-            setMarker(initialLocation);
+        applyPosition,
+        (err) => {
+          if (err?.code === 1) {
+            fail();
             return;
           }
-
-          if (!silent) {
-            alert("Unable to retrieve your location. Please select manually.");
-          }
+          navigator.geolocation.getCurrentPosition(applyPosition, fail, {
+            enableHighAccuracy: false,
+            timeout: 10000,
+            maximumAge: 60000,
+          });
         },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
       );
       return;
     }

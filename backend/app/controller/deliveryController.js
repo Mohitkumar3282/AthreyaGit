@@ -426,8 +426,8 @@ export const updateDeliveryLocation = async (req, res) => {
         //                                 the request body, so the RTDB path
         //                                 cannot be spoofed via case-drift or
         //                                 alternate ids.
-        let activeOrderId = null;
-        let activeOrderCustomerId = null;
+        // Orders that should receive this position on the customer's live map.
+        let trackedOrders = [];
         if (orderId) {
             const orderMatch = orderMatchQueryFromRouteParam(orderId);
             if (!orderMatch) {
@@ -453,47 +453,76 @@ export const updateDeliveryLocation = async (req, res) => {
                 );
             }
 
-            activeOrderId = order.orderId;
-            activeOrderCustomerId = order.customer ? String(order.customer) : null;
+            trackedOrders = [order];
+        } else {
+            // Background heartbeat (no orderId): the rider is not on the order
+            // screen (other page, map closed, app in background). Customers
+            // used to see a frozen bike or "Waiting for rider location" until
+            // the rider reopened the order. Fan the position out to the
+            // orders this rider is actively carrying, looked up server-side
+            // so it cannot be spoofed. Uses the { deliveryBoy, workflowStatus }
+            // index.
+            trackedOrders = await Order.find({
+                deliveryBoy: deliveryId,
+                workflowStatus: {
+                    $in: [
+                        WORKFLOW_STATUS.DELIVERY_ASSIGNED,
+                        WORKFLOW_STATUS.PICKUP_READY,
+                        WORKFLOW_STATUS.OUT_FOR_DELIVERY,
+                    ],
+                },
+            })
+                .select("orderId customer")
+                .limit(5)
+                .lean();
         }
 
-        const snapshot = {
+        const lastUpdatedAt = new Date().toISOString();
+        const baseSnapshot = {
             lat,
             lng,
             accuracy: typeof accuracy === "number" ? accuracy : undefined,
             heading: typeof heading === "number" ? heading : undefined,
             speed: typeof speed === "number" ? speed : undefined,
-            lastUpdatedAt: new Date().toISOString(),
+            lastUpdatedAt,
             deliveryId,
-            orderId: activeOrderId,
         };
 
         // Fan out to Firebase and trail — fire-and-forget, never block the
-        // response. Reaching this line guarantees activeOrderId (if set) is
-        // the canonical id of an order this rider is actually assigned to.
-        writeDeliveryLocation(deliveryId, activeOrderId, snapshot).catch(() => {});
-        if (activeOrderId) {
-            appendTrailPoint(activeOrderId, { lat, lng, t: Date.now() }).catch(() => {});
+        // response. Every tracked order is one this rider is actually
+        // assigned to (verified above or selected by deliveryBoy).
+        if (trackedOrders.length === 0) {
+            writeDeliveryLocation(deliveryId, null, { ...baseSnapshot, orderId: null }).catch(() => {});
         }
-        // Also push the position straight to this order's customer over the
-        // app socket, so live tracking works even when the Firebase Realtime
-        // Database is unavailable (customers saw "Waiting for rider location").
-        if (activeOrderId && activeOrderCustomerId) {
-            emitToCustomer(activeOrderCustomerId, {
-                event: "order:rider-location",
-                payload: {
-                    orderId: activeOrderId,
-                    lat,
-                    lng,
-                    heading: snapshot.heading,
-                    lastUpdatedAt: snapshot.lastUpdatedAt,
-                },
-            });
+        for (const tracked of trackedOrders) {
+            const trackedOrderId = tracked.orderId;
+            if (!trackedOrderId) continue;
+            writeDeliveryLocation(deliveryId, trackedOrderId, {
+                ...baseSnapshot,
+                orderId: trackedOrderId,
+            }).catch(() => {});
+            appendTrailPoint(trackedOrderId, { lat, lng, t: Date.now() }).catch(() => {});
+            // Also push the position straight to this order's customer over the
+            // app socket, so live tracking works even when the Firebase Realtime
+            // Database is unavailable (customers saw "Waiting for rider location").
+            if (tracked.customer) {
+                emitToCustomer(String(tracked.customer), {
+                    event: "order:rider-location",
+                    payload: {
+                        orderId: trackedOrderId,
+                        lat,
+                        lng,
+                        heading: baseSnapshot.heading,
+                        accuracy: baseSnapshot.accuracy,
+                        lastUpdatedAt,
+                    },
+                });
+            }
         }
 
         return handleResponse(res, 200, "Location updated", {
             location: delivery.location,
-            activeOrderId,
+            activeOrderId: orderId ? trackedOrders[0]?.orderId ?? null : null,
         });
     } catch (error) {
         return handleResponse(res, 500, error.message);

@@ -6,6 +6,21 @@ import { getRealtimeDb } from "../firebase/client";
  * `deliveryLocations/{orderId}/{deliveryBoyId}` (v2), falls back to
  * `orders/{orderId}/rider`.
  */
+/**
+ * True when `next` should replace `prev` on the map. Live positions arrive over
+ * both Firebase and the app socket, possibly out of order; an older server
+ * timestamp must never move the rider back. Positions without a timestamp are
+ * only used when nothing better is known.
+ */
+export const isNewerRiderLocation = (prev, next) => {
+  if (!next) return false;
+  if (!prev) return true;
+  const prevAt = new Date(prev.lastUpdatedAt || 0).getTime() || 0;
+  const nextAt = new Date(next.lastUpdatedAt || 0).getTime() || 0;
+  if (!nextAt) return !prevAt;
+  return nextAt >= prevAt;
+};
+
 export const subscribeToOrderLocation = (orderId, handler) => {
   if (!orderId || typeof handler !== "function") return () => {};
 
@@ -46,11 +61,10 @@ export const subscribeToOrderLocation = (orderId, handler) => {
       accuracy: Number.isFinite(accuracy) ? accuracy : null,
       heading: Number.isFinite(heading) ? heading : null,
       speed: Number.isFinite(speed) ? speed : null,
-      lastUpdatedAt:
-        raw.lastUpdatedAt ||
-        raw.timestamp ||
-        raw.updatedAt ||
-        new Date().toISOString(),
+      // No fallback to "now": a timestamp-less snapshot stamped with the
+      // phone's clock outranked real server-stamped updates and froze the
+      // rider marker (badly so when the phone clock ran ahead).
+      lastUpdatedAt: raw.lastUpdatedAt || raw.timestamp || raw.updatedAt || null,
       source,
     };
   };
@@ -65,7 +79,9 @@ export const subscribeToOrderLocation = (orderId, handler) => {
 
   const publishIfBetter = (candidate) => {
     if (!candidate) return;
-    if (!state.best || scoreLocation(candidate) > scoreLocation(state.best)) {
+    // ">=": both RTDB paths fire for the same write; a re-delivery of the
+    // same fix must still go through after a socket update.
+    if (!state.best || scoreLocation(candidate) >= scoreLocation(state.best)) {
       state.best = candidate;
       handler(candidate);
     }

@@ -118,12 +118,23 @@ export const AuthProvider = ({ children }) => {
                     if (hasRegisteredFcmToken(currentRole)) return;
 
                     const permission = typeof Notification !== 'undefined' ? Notification.permission : 'default';
-                    if (permission === 'granted') {
-                        await ensureFcmTokenRegistered({
-                            role: currentRole,
-                            platform: 'web'
-                        });
-                        return;
+                    // Inside the Android/iOS app the token comes from the
+                    // native layer, which needs no browser permission or tap.
+                    // Waiting for a tap meant a seller/rider who opened the
+                    // app and put the phone down was never registered, so
+                    // pushes did not reach them while the app was closed.
+                    if (permission === 'granted' || window.Flutter) {
+                        try {
+                            await ensureFcmTokenRegistered({
+                                role: currentRole,
+                                platform: 'web'
+                            });
+                            return;
+                        } catch (error) {
+                            if (!window.Flutter || cancelled) throw error;
+                            // Native layer not ready yet: try again on the next tap.
+                            console.warn('[push] Native registration failed, retrying on next tap:', error?.message || error);
+                        }
                     }
 
                     cleanupDeferredRegistration = scheduleFcmRegistrationOnUserGesture({
