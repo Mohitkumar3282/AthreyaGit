@@ -33,7 +33,6 @@ import {
 } from "@/shared/utils/eta";
 import { createSocketTokenReader } from "@core/utils/authStorage";
 import { STORAGE_KEYS } from "@core/utils/storage";
-import orderAlertSound from "@/assets/sounds/order_alert.mp3";
 import { useLanguage } from "@core/context/LanguageContext";
 import { LANGUAGES } from "@core/i18n/dictionary";
 import LanguagePicker from "@shared/components/LanguagePicker";
@@ -108,107 +107,6 @@ const DeliveryLayout = () => {
   const availableOrdersRequestRef = useRef({ inFlight: false, controller: null });
   const notificationsRequestRef = useRef({ inFlight: false, controller: null });
   const locationRequestRef = useRef({ inFlight: false, controller: null });
-  const orderRingtoneRef = useRef(null);
-  const ringtoneRetryTimerRef = useRef(null);
-  const ringtoneUnlockHandlerRef = useRef(null);
-
-  const getOrderRingtone = () => {
-    if (!orderRingtoneRef.current) {
-      const audio = new Audio(orderAlertSound);
-      audio.loop = true;
-      audio.preload = "auto";
-      orderRingtoneRef.current = audio;
-    }
-    return orderRingtoneRef.current;
-  };
-
-  const startOrderRingtone = () => {
-    const audio = getOrderRingtone();
-    audio.loop = true;
-    audio.preload = "auto";
-    audio.muted = false;
-    audio.volume = 1;
-    audio.play().catch(() => { });
-    try { navigator.vibrate?.([700, 300, 700, 300, 700]); } catch { /* not supported */ }
-
-    if (!ringtoneRetryTimerRef.current) {
-      ringtoneRetryTimerRef.current = setInterval(() => {
-        if (!activeOrderRef.current) return;
-        const currentAudio = getOrderRingtone();
-        if (!currentAudio.paused) return;
-        currentAudio.play().catch(() => { });
-      }, 1200);
-    }
-
-    if (
-      !ringtoneUnlockHandlerRef.current &&
-      typeof window !== "undefined" &&
-      typeof document !== "undefined"
-    ) {
-      const unlockPlayback = () => {
-        if (!activeOrderRef.current) return;
-        const currentAudio = getOrderRingtone();
-        if (!currentAudio.paused) return;
-        currentAudio.play().catch(() => { });
-      };
-      ringtoneUnlockHandlerRef.current = unlockPlayback;
-      window.addEventListener("focus", unlockPlayback);
-      document.addEventListener("visibilitychange", unlockPlayback);
-      document.addEventListener("pointerdown", unlockPlayback);
-      document.addEventListener("touchstart", unlockPlayback);
-      document.addEventListener("keydown", unlockPlayback);
-    }
-  };
-
-  // Android app (WebView) blocks sound that doesn"t start from a tap, so the
-  // first new-order alert was often silent. Start the ringtone muted on the
-  // first tap after the app opens: from then on it may play without a tap.
-  useEffect(() => {
-      if (typeof document === "undefined") return undefined;
-      const events = ["pointerdown", "touchstart", "keydown"];
-      const prime = () => {
-          events.forEach((e) => document.removeEventListener(e, prime, true));
-          if (activeOrderRef.current) return; // ringing for a real alert already
-          const a = getOrderRingtone();
-          if (!a.paused) return;
-          a.muted = true;
-          const p = a.play();
-          const done = () => {
-              if (!activeOrderRef.current) {
-                  a.pause();
-                  a.currentTime = 0;
-              }
-              a.muted = false;
-          };
-          if (p && typeof p.then === "function") p.then(done).catch(() => { a.muted = false; });
-          else done();
-      };
-      events.forEach((e) => document.addEventListener(e, prime, true));
-      return () => events.forEach((e) => document.removeEventListener(e, prime, true));
-  }, []);
-
-  const stopOrderRingtone = () => {
-    const audio = orderRingtoneRef.current;
-    if (ringtoneRetryTimerRef.current) {
-      clearInterval(ringtoneRetryTimerRef.current);
-      ringtoneRetryTimerRef.current = null;
-    }
-    if (
-      ringtoneUnlockHandlerRef.current &&
-      typeof window !== "undefined" &&
-      typeof document !== "undefined"
-    ) {
-      window.removeEventListener("focus", ringtoneUnlockHandlerRef.current);
-      document.removeEventListener("visibilitychange", ringtoneUnlockHandlerRef.current);
-      document.removeEventListener("pointerdown", ringtoneUnlockHandlerRef.current);
-      document.removeEventListener("touchstart", ringtoneUnlockHandlerRef.current);
-      document.removeEventListener("keydown", ringtoneUnlockHandlerRef.current);
-      ringtoneUnlockHandlerRef.current = null;
-    }
-    if (!audio) return;
-    audio.pause();
-    audio.currentTime = 0;
-  };
 
   useEffect(() => {
     activeOrderRef.current = activeOrder;
@@ -334,38 +232,6 @@ const DeliveryLayout = () => {
       items: newOrder.items || [],
     });
     return true;
-  }, []);
-
-  // Ring (and vibrate) while a new delivery request is on screen, so riders
-  // notice it even with the phone in a pocket. Stops on accept / decline /
-  // expiry (the pop-up closes), and after 60 s at most.
-  const RINGTONE_MAX_MS = 60 * 1000;
-  useEffect(() => {
-    if (!activeOrder) {
-      stopOrderRingtone();
-      return undefined;
-    }
-    startOrderRingtone();
-    const vibrateTimer = setInterval(() => {
-      try { navigator.vibrate?.([700, 300, 700]); } catch { /* not supported */ }
-    }, 4000);
-    const capTimer = setTimeout(() => {
-      clearInterval(vibrateTimer);
-      stopOrderRingtone();
-    }, RINGTONE_MAX_MS);
-    return () => {
-      clearInterval(vibrateTimer);
-      clearTimeout(capTimer);
-      stopOrderRingtone();
-    };
-  // Restart only when a different request appears.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeOrder?.id, Boolean(activeOrder)]);
-
-  useEffect(() => {
-    return () => {
-      stopOrderRingtone();
-    };
   }, []);
 
   const hideBottomNavRoutes = [
@@ -718,7 +584,6 @@ const DeliveryLayout = () => {
       if (popupIsThisOrder) {
         acceptInFlightRef.current = false;
         setIsAcceptingOrder(false);
-        stopOrderRingtone();
         setActiveOrder(null);
         if (acceptedByMe) {
           // Same rider accepted on another phone: show it as accepted here.
@@ -994,7 +859,6 @@ const DeliveryLayout = () => {
       }
       shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(current.id);
       markIncomingOrderHandled(current.id);
-      stopOrderRingtone();
       setActiveOrder(null);
       if (timedOut) toast.error("Order request timed out");
       else toast.info("Order skipped");
@@ -1004,7 +868,6 @@ const DeliveryLayout = () => {
       // (expired / taken / cancelled), so don't offer it again.
       shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(current.id);
       markIncomingOrderHandled(current.id);
-      stopOrderRingtone();
       setActiveOrder(null);
       if (timedOut) toast.error("Order request timed out");
     }
@@ -1053,7 +916,6 @@ const DeliveryLayout = () => {
         if (activeOrderRef.current?.id !== orderId) return;
         shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
         markIncomingOrderHandled(orderId);
-        stopOrderRingtone();
         setActiveOrder(null);
         if (st.reason === "accepted_by_you") {
           toast.success("You accepted this order on another device.");
@@ -1104,7 +966,6 @@ const DeliveryLayout = () => {
       const orderId = activeOrder.id;
       shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
       markIncomingOrderHandled(orderId);
-      stopOrderRingtone();
       setActiveOrder(null);
       if (activeOrder.isReturnPickup) {
         navigate(`/delivery/return-task-details/${orderId}`);

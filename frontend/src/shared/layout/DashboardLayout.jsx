@@ -15,7 +15,6 @@ import SellerEarningsContext, { defaultEarnings } from '@/modules/seller/context
 import { getOrderSocket, onSellerOrderNew, onOrderStatusUpdate, onReturnDropOtp } from '@/core/services/orderSocket';
 import { createSocketTokenReader } from '@core/utils/authStorage';
 import { STORAGE_KEYS } from '@core/utils/storage';
-import orderAlertSound from '@/assets/sounds/order_alert.mp3';
 
 const POLL_INTERVAL_MS = 15000;
 
@@ -75,100 +74,6 @@ const DashboardLayout = ({ children, navItems, title }) => {
     // the "accepted on another device" change) — run once more afterwards.
     const ordersRefetchQueuedRef = useRef(false);
     const earningsFetchedRef = useRef(false);
-    const orderRingtoneRef = useRef(null);
-    const ringtoneRetryTimerRef = useRef(null);
-    const ringtoneUnlockHandlerRef = useRef(null);
-
-    const getOrderRingtone = () => {
-        if (!orderRingtoneRef.current) {
-            const audio = new Audio(orderAlertSound);
-            audio.loop = true;
-            audio.preload = 'auto';
-            orderRingtoneRef.current = audio;
-        }
-        return orderRingtoneRef.current;
-    };
-
-    const startOrderRingtone = () => {
-        const audio = getOrderRingtone();
-        audio.loop = true;
-        audio.preload = 'auto';
-        audio.muted = false;
-        audio.volume = 1;
-        audio.play().catch(() => { });
-        try { navigator.vibrate?.([700, 300, 700, 300, 700]); } catch { /* not supported */ }
-
-        if (!ringtoneRetryTimerRef.current) {
-            ringtoneRetryTimerRef.current = setInterval(() => {
-                if (!newOrderAlertRef.current) return;
-                const currentAudio = getOrderRingtone();
-                if (!currentAudio.paused) return;
-                currentAudio.play().catch(() => { });
-            }, 1200);
-        }
-
-        if (!ringtoneUnlockHandlerRef.current && typeof window !== 'undefined' && typeof document !== 'undefined') {
-            const unlockPlayback = () => {
-                if (!newOrderAlertRef.current) return;
-                const currentAudio = getOrderRingtone();
-                if (!currentAudio.paused) return;
-                currentAudio.play().catch(() => { });
-            };
-            ringtoneUnlockHandlerRef.current = unlockPlayback;
-            window.addEventListener('focus', unlockPlayback);
-            document.addEventListener('visibilitychange', unlockPlayback);
-            document.addEventListener('pointerdown', unlockPlayback);
-            document.addEventListener('touchstart', unlockPlayback);
-            document.addEventListener('keydown', unlockPlayback);
-        }
-    };
-
-    // Android app (WebView) blocks sound that doesn't start from a tap, so the
-    // first new-order alert was often silent. Start the ringtone muted on the
-    // first tap after the app opens: from then on it may play without a tap.
-    useEffect(() => {
-        if (typeof document === 'undefined') return undefined;
-        const events = ['pointerdown', 'touchstart', 'keydown'];
-        const prime = () => {
-            events.forEach((e) => document.removeEventListener(e, prime, true));
-            if (newOrderAlertRef.current) return; // ringing for a real alert already
-            const a = getOrderRingtone();
-            if (!a.paused) return;
-            a.muted = true;
-            const p = a.play();
-            const done = () => {
-                if (!newOrderAlertRef.current) {
-                    a.pause();
-                    a.currentTime = 0;
-                }
-                a.muted = false;
-            };
-            if (p && typeof p.then === 'function') p.then(done).catch(() => { a.muted = false; });
-            else done();
-        };
-        events.forEach((e) => document.addEventListener(e, prime, true));
-        return () => events.forEach((e) => document.removeEventListener(e, prime, true));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    const stopOrderRingtone = () => {
-        const audio = orderRingtoneRef.current;
-        if (ringtoneRetryTimerRef.current) {
-            clearInterval(ringtoneRetryTimerRef.current);
-            ringtoneRetryTimerRef.current = null;
-        }
-        if (ringtoneUnlockHandlerRef.current && typeof window !== 'undefined' && typeof document !== 'undefined') {
-            window.removeEventListener('focus', ringtoneUnlockHandlerRef.current);
-            document.removeEventListener('visibilitychange', ringtoneUnlockHandlerRef.current);
-            document.removeEventListener('pointerdown', ringtoneUnlockHandlerRef.current);
-            document.removeEventListener('touchstart', ringtoneUnlockHandlerRef.current);
-            document.removeEventListener('keydown', ringtoneUnlockHandlerRef.current);
-            ringtoneUnlockHandlerRef.current = null;
-        }
-        if (!audio) return;
-        audio.pause();
-        audio.currentTime = 0;
-    };
 
     // Remove the "New Order" phone notification for an order once it has been
     // handled (it is shown with requireInteraction, so it stays otherwise).
@@ -180,9 +85,8 @@ const DashboardLayout = ({ children, navItems, title }) => {
             .catch(() => { });
     };
 
-    // Stop ringing for an order that is no longer waiting for this seller.
+    // Close the popup for an order that is no longer waiting for this seller.
     const dismissOrderAlert = (orderId) => {
-        stopOrderRingtone();
         newOrderAlertRef.current = null;
         setNewOrderAlert(null);
         closeOrderSystemNotifications(orderId);
@@ -228,12 +132,12 @@ const DashboardLayout = ({ children, navItems, title }) => {
 
                 const pendingOrders = allOrders.filter(isSellerAlertEligible);
 
-                // The ringing order was accepted / declined somewhere else
+                // The order in the popup was accepted / declined somewhere else
                 // (Orders page dropdown, order details, another device) or was
-                // cancelled / expired — stop the bell and close the popup.
-                const ringing = newOrderAlertRef.current;
-                if (ringing && !pendingOrders.some((o) => o.orderId === ringing.orderId)) {
-                    dismissOrderAlert(ringing.orderId);
+                // cancelled / expired — close the popup.
+                const alerting = newOrderAlertRef.current;
+                if (alerting && !pendingOrders.some((o) => o.orderId === alerting.orderId)) {
+                    dismissOrderAlert(alerting.orderId);
                 }
 
                 if (isFirstLoadRef.current) {
@@ -295,26 +199,6 @@ const DashboardLayout = ({ children, navItems, title }) => {
     }, [role]);
 
     useEffect(() => {
-        if (newOrderAlert) {
-            startOrderRingtone();
-            return undefined;
-        }
-        stopOrderRingtone();
-        return undefined;
-    }, [newOrderAlert]);
-
-    useEffect(() => {
-        return () => {
-            stopOrderRingtone();
-        };
-    }, []);
-
-    useEffect(() => {
-        if (role === 'seller') return;
-        stopOrderRingtone();
-    }, [role]);
-
-    useEffect(() => {
         if (role !== 'seller') return undefined;
         const getToken = createSocketTokenReader(STORAGE_KEYS.AUTH_SELLER);
         getOrderSocket(getToken);
@@ -329,14 +213,14 @@ const DashboardLayout = ({ children, navItems, title }) => {
         };
         const unsubscribeSellerNew = onSellerOrderNew(getToken, scheduleRefresh);
         // The server sends every status change of this shop's orders to all
-        // devices the shop is logged in on. If the ringing order was accepted
-        // (or declined / cancelled / expired) on another phone, stop ringing
+        // devices the shop is logged in on. If the order in the popup was accepted
+        // (or declined / cancelled / expired) on another phone, close it
         // here at once; then refresh so the list shows it as accepted.
         const unsubscribeStatus = onOrderStatusUpdate(getToken, (payload) => {
-            const ringing = newOrderAlertRef.current;
+            const alerting = newOrderAlertRef.current;
             const id = payload?.orderId || payload?.order?.orderId;
             const ws = String(payload?.workflowStatus || '').toUpperCase();
-            if (ringing && id && id === ringing.orderId && ws && ws !== 'SELLER_PENDING') {
+            if (alerting && id && id === alerting.orderId && ws && ws !== 'SELLER_PENDING') {
                 dismissOrderAlert(id);
                 if (ws === 'CANCELLED') {
                     toast.info(`Order #${id} was cancelled.`);
@@ -497,7 +381,6 @@ const DashboardLayout = ({ children, navItems, title }) => {
                 normalizedMsg.includes('not available') ||
                 normalizedMsg.includes('expired')
             ) {
-                stopOrderRingtone();
                 setNewOrderAlert(null);
                 if (fetchOrdersRef.current) fetchOrdersRef.current();
             }
