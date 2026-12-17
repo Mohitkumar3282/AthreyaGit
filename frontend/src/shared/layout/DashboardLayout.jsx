@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { BellRing, Check, X, Clock, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { getOrderTypeLabel } from "@/shared/utils/orderType";
 import SellerOrdersContext from '@/modules/seller/context/SellerOrdersContext';
 import SellerEarningsContext, { defaultEarnings } from '@/modules/seller/context/SellerEarningsContext';
 import { getOrderSocket, onSellerOrderNew, onOrderStatusUpdate, onReturnDropOtp } from '@/core/services/orderSocket';
@@ -40,6 +41,15 @@ function isSellerAlertEligible(order) {
     return status === 'pending';
 }
 
+/** Why an order opened from a notification can no longer be accepted. */
+function orderClosedMessage(order) {
+    const status = String(order?.workflowStatus || order?.status || '').toUpperCase();
+    if (!order) return 'This order is no longer waiting for you.';
+    if (status === 'CANCELLED') return 'This order was already cancelled or not accepted in time.';
+    if (status === 'SELLER_PENDING' || status === 'PENDING') return 'The time to accept this order is over.';
+    return 'This order was already accepted.';
+}
+
 const isEarningsRoute = (path) =>
     path.includes('earnings') || path.includes('withdrawals') || path.includes('transactions');
 
@@ -66,6 +76,10 @@ const DashboardLayout = ({ children, navItems, title }) => {
     const shownOrderIdsRef = useRef(new Set());
     const shownReturnOrderIdsRef = useRef(new Set());
     const isFirstLoadRef = useRef(true);
+    const firstLoadRetriesRef = useRef(0);
+    // Order the seller tapped in a "New Order" notification
+    // (/seller/orders?offer=<orderId>), until its popup has been handled.
+    const offerOrderIdRef = useRef(null);
     const newOrderAlertRef = useRef(null);
     const newReturnAlertRef = useRef(null);
     const fetchOrdersRef = useRef(null);
@@ -140,15 +154,30 @@ const DashboardLayout = ({ children, navItems, title }) => {
                     dismissOrderAlert(alerting.orderId);
                 }
 
-                if (isFirstLoadRef.current) {
-                    const existingIds = new Set(pendingOrders.map((o) => o.orderId).filter(Boolean));
-                    shownOrderIdsRef.current = existingIds;
-                    isFirstLoadRef.current = false;
-                    setShownOrderIds(existingIds);
-                    return;
+                // App just opened (often from a notification, after being fully
+                // closed): an order still inside its accept window must show
+                // Accept / Decline too. These used to be marked as "already
+                // shown", so the seller never got the popup. Only orders with a
+                // real deadline count here, so an old stuck order without one
+                // does not pop up on every open.
+                const isFirstLoad = isFirstLoadRef.current;
+                isFirstLoadRef.current = false;
+                const candidates = isFirstLoad
+                    ? pendingOrders.filter((o) => o.sellerPendingExpiresAt ?? o.expiresAt)
+                    : pendingOrders;
+
+                // Opened from a notification: that order comes first.
+                const offerId = offerOrderIdRef.current;
+                offerOrderIdRef.current = null;
+                const offered = offerId
+                    ? pendingOrders.find((o) => o.orderId === offerId)
+                    : null;
+                if (offerId && !offered) {
+                    toast.info(orderClosedMessage(allOrders.find((o) => o.orderId === offerId)));
                 }
 
-                const newOrder = pendingOrders.find((o) => !shownOrderIdsRef.current.has(o.orderId));
+                const newOrder = offered
+                    || candidates.find((o) => !shownOrderIdsRef.current.has(o.orderId));
                 if (!newOrder || newOrderAlertRef.current) return;
 
                 setNewOrderAlert(newOrder);
@@ -163,6 +192,12 @@ const DashboardLayout = ({ children, navItems, title }) => {
                 if (ordersRefetchQueuedRef.current) {
                     ordersRefetchQueuedRef.current = false;
                     setTimeout(() => fetchOrders(), 0);
+                } else if (isFirstLoadRef.current && firstLoadRetriesRef.current < 3) {
+                    // The first request often fails while the phone's network
+                    // wakes up. The accept window is short, so don't wait for
+                    // the next 15 s poll.
+                    firstLoadRetriesRef.current += 1;
+                    setTimeout(() => fetchOrders(), 2000);
                 }
             }
         };
@@ -170,6 +205,23 @@ const DashboardLayout = ({ children, navItems, title }) => {
         fetchOrdersRef.current = fetchOrders;
         fetchOrders();
     }, [role]);
+
+    // Opened from a "New Order" notification: show that order's Accept /
+    // Decline popup, or say why it can no longer be accepted.
+    useEffect(() => {
+        if (role !== 'seller') return;
+        const params = new URLSearchParams(location.search);
+        const offer = params.get('offer');
+        if (!offer) return;
+        offerOrderIdRef.current = offer;
+        if (fetchOrdersRef.current) fetchOrdersRef.current();
+        params.delete('offer');
+        const rest = params.toString();
+        navigate(
+            { pathname: location.pathname, search: rest ? `?${rest}` : '' },
+            { replace: true },
+        );
+    }, [role, location.search, location.pathname, navigate]);
 
     // Resilient fallback when socket events are missed (tab backgrounded/suspended).
     useEffect(() => {
@@ -393,6 +445,8 @@ const DashboardLayout = ({ children, navItems, title }) => {
             await sellerApi.updateOrderStatus(orderId, { status: 'cancelled', reason: 'Declined by seller' });
             toast.error(`Order #${orderId} Declined`);
             dismissOrderAlert(orderId);
+            // Show the next waiting order at once, if there is one.
+            if (fetchOrdersRef.current) fetchOrdersRef.current();
         } catch (error) {
             const msg =
                 error?.response?.data?.message ||
@@ -449,6 +503,9 @@ const DashboardLayout = ({ children, navItems, title }) => {
                                 </div>
 
                                 <h2 className="text-2xl font-black text-slate-900 mb-2">New Order Received!</h2>
+                                <span className="inline-block rounded-full bg-primary/10 px-3 py-1 mb-3 text-sm font-bold text-primary">
+                                    {getOrderTypeLabel(newOrderAlert)}
+                                </span>
                                 <p className="text-slate-600 font-medium mb-6">
                                     You have a new order <span className="text-primary font-bold">#{newOrderAlert.orderId}</span>
                                     {(() => {

@@ -20,6 +20,7 @@ import Button from "@/shared/components/ui/Button";
 import Card from "@/shared/components/ui/Card";
 import { toast } from "sonner";
 import { deliveryApi } from "../services/deliveryApi";
+import { getOrderTypeLabel } from "@/shared/utils/orderType";
 import { Loader2 } from "lucide-react";
 import DeliveryTrackingMap from "../components/DeliveryTrackingMap";
 import DeliverySlideButton from "../components/DeliverySlideButton";
@@ -699,7 +700,10 @@ const OrderDetails = () => {
           <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="mr-2">
             <ChevronDown className="rotate-90 text-slate-800" size={24} />
           </Button>
-          <h1 className="text-base font-bold text-slate-800">Order #{orderShortId}</h1>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-800">Order #{orderShortId}</h1>
+            <p className="text-[13px] font-bold text-primary">{isReturn ? "Return Pickup" : getOrderTypeLabel(order)}</p>
+          </div>
         </div>
         <div className="p-4 max-w-2xl mx-auto">
           <Card className="p-6 rounded-3xl border border-rose-100 bg-rose-50 text-center space-y-3">
@@ -742,7 +746,10 @@ const OrderDetails = () => {
           >
             <ChevronDown className="rotate-90 text-slate-800" size={24} />
           </Button>
-          <h1 className="text-base font-bold text-slate-800">Order #{orderShortId}</h1>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-800">Order #{orderShortId}</h1>
+            <p className="text-[13px] font-bold text-primary">{isReturn ? "Return Pickup" : getOrderTypeLabel(order)}</p>
+          </div>
         </div>
         <div className="flex items-center gap-3">
         {!isReturn && isAssignedRider && step <= 2 && (

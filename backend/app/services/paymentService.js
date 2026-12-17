@@ -1,3 +1,4 @@
+import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
 import crypto from "crypto";
 import mongoose from "mongoose";
 
@@ -409,6 +410,7 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
       if (order.seller && order.orderType !== "custom_pickup") {
         emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
           orderId: order.orderId,
+          orderTypeLabel: getOrderTypeLabel(order),
           sellerId: order.seller,
         });
       }

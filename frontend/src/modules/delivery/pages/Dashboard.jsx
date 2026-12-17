@@ -19,6 +19,7 @@ import Card from "@/shared/components/ui/Card";
 
 import { useAuth } from "@core/context/AuthContext";
 import { deliveryApi } from "../services/deliveryApi";
+import { getOrderTypeLabel } from "@/shared/utils/orderType";
 import IncentivesCard from "../components/IncentivesCard";
 
 const Dashboard = () => {
@@ -406,7 +407,10 @@ const Dashboard = () => {
                     <p className="text-[13px] font-black uppercase tracking-wider text-primary">
                       {activeOrderStepLabel(order)}
                     </p>
-                    <p className="font-bold text-gray-900 truncate">#{String(order.orderId).slice(-8)}</p>
+                    <p className="font-bold text-gray-900 truncate">
+                      #{String(order.orderId).slice(-8)}
+                      <span className="text-[13px] text-gray-600"> · {getOrderTypeLabel(order)}</span>
+                    </p>
                     <p className="text-[13px] text-gray-600 truncate">
                       {pickup} → {order.address?.address || "Customer"}
                     </p>

@@ -20,6 +20,12 @@ function normalizeIdList(value) {
   return single ? [single] : [];
 }
 
+/** "New Order" -> "New Order: Home to Home" when the order type is known. */
+function withOrderType(title, payload) {
+  const label = String(payload?.orderTypeLabel || "").trim();
+  return label ? `${title}: ${label}` : title;
+}
+
 function truncateText(text, maxLen = 140) {
   const value = String(text || "").trim();
   if (!value) return "";
@@ -192,7 +198,7 @@ function eventDefinition(eventType) {
         role: NOTIFICATION_ROLES.SELLER,
         recipientIds: (payload) =>
           normalizeIdList(payload.sellerId || payload.sellerIds),
-        title: () => "New Order",
+        title: (payload) => withOrderType("New Order", payload),
         body: (payload) =>
           payload.orderId
             ? `New order #${payload.orderId} received.`
@@ -202,7 +208,7 @@ function eventDefinition(eventType) {
       return {
         role: NOTIFICATION_ROLES.DELIVERY,
         recipientIds: (payload) => normalizeIdList(payload.deliveryId),
-        title: () => "Delivery Assigned",
+        title: (payload) => withOrderType("Delivery Assigned", payload),
         body: (payload) =>
           payload.orderId
             ? `You have been assigned order #${payload.orderId}.`
@@ -212,7 +218,7 @@ function eventDefinition(eventType) {
       return {
         role: NOTIFICATION_ROLES.DELIVERY,
         recipientIds: (payload) => normalizeIdList(payload.deliveryIds),
-        title: () => "New Delivery Request 🛍️",
+        title: (payload) => withOrderType("New Delivery Request", payload),
         body: (payload) =>
           payload.orderId
             ? `New order #${payload.orderId} is available nearby.`
@@ -576,6 +582,7 @@ function eventData(eventType, payload = {}, role) {
   return {
     eventType,
     orderId,
+    orderTypeLabel: payload.orderTypeLabel || undefined,
     checkoutGroupId,
     link: isSellerReturn
       ? `${getFrontendBaseUrl()}/seller/returns`
@@ -583,7 +590,10 @@ function eventData(eventType, payload = {}, role) {
         // A request the rider has not accepted yet: open the dashboard, which
         // shows this order's Accept / Reject pop-up (not its details page).
         ? `${getFrontendBaseUrl()}/delivery/dashboard?offer=${encodeURIComponent(orderId)}`
-        : buildOrderLink(orderId, role),
+        // Same for the shop: open this order's Accept / Decline pop-up.
+        : eventType === NOTIFICATION_EVENTS.NEW_ORDER && role === NOTIFICATION_ROLES.SELLER && orderId
+          ? `${getFrontendBaseUrl()}/seller/orders?offer=${encodeURIComponent(orderId)}`
+          : buildOrderLink(orderId, role),
     ...(payload.data || {}),
   };
 }

@@ -1,3 +1,4 @@
+import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
 import Order from "../models/order.js";
 import Cart from "../models/cart.js";
 import Product from "../models/product.js";
@@ -2103,6 +2104,7 @@ export const acceptOrder = async (req, res) => {
     await order.save();
     emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_ASSIGNED, {
       orderId: order.orderId,
+      orderTypeLabel: getOrderTypeLabel(order),
       deliveryId: userId,
       customerId: order.customer,
       sellerId: order.seller,
@@ -2506,6 +2508,7 @@ export const createManualOrder = async (req, res) => {
       const sellerIdStr = sellerId.toString();
       emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
         orderId: newOrder.orderId,
+        orderTypeLabel: getOrderTypeLabel(newOrder),
         sellerId: sellerIdStr,
         customerId: customerId ? customerId.toString() : undefined,
         totalAmount: newOrder.pricing?.total,
@@ -2562,6 +2565,10 @@ export const assignRiderToOrder = async (req, res) => {
     const riderIdStr = rider._id.toString();
     const broadcastPayload = {
       orderId: order.orderId,
+      orderType: order.orderType || "regular",
+      orderTypeLabel: getOrderTypeLabel(order),
+      isExpress: order.orderType === "custom_pickup",
+      expressService: order.expressService || null,
       preview: {
         pickup: "Seller Store",
         drop: order.address?.address || "Customer Address",
@@ -2576,6 +2583,7 @@ export const assignRiderToOrder = async (req, res) => {
 
     emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_ASSIGNED, {
       orderId: order.orderId,
+      orderTypeLabel: getOrderTypeLabel(order),
       deliveryId: riderIdStr,
       sellerId: order.seller ? order.seller.toString() : undefined,
       customerId: order.customer ? order.customer.toString() : undefined,

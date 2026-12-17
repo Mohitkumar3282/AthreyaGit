@@ -220,6 +220,7 @@ export async function emitDeliveryBroadcastForSeller(sellerId, payload, { exclud
   if (newIds.length > 0) {
     emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
       orderId: payload.orderId,
+      orderTypeLabel: payload.orderTypeLabel,
       deliveryIds: newIds,
     });
   }
@@ -295,6 +296,7 @@ export async function emitDeliveryBroadcastNearLocation(location, payload, { exc
   if (newIds.length > 0) {
     emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
       orderId: payload.orderId,
+      orderTypeLabel: payload.orderTypeLabel,
       deliveryIds: newIds,
     });
 

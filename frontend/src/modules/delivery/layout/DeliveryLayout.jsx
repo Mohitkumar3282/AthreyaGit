@@ -6,6 +6,7 @@ import { Toaster, toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { BellRing, MapPin } from "lucide-react";
 import { deliveryApi } from "../services/deliveryApi";
+import { getOrderTypeLabel } from "@/shared/utils/orderType";
 import { useAuth } from "@core/context/AuthContext";
 import { useOwnToaster } from "@shared/components/ui/Toast";
 import {
@@ -166,6 +167,7 @@ const DeliveryLayout = () => {
       isReturnPickup: payload.type === "RETURN_PICKUP" || payload.isReturnPickup === true,
       isExpress: payload.isExpress === true,
       expressService: payload.expressService || null,
+      orderType: payload.orderType || null,
       items: payload.items || [],
     });
     return true;
@@ -229,6 +231,7 @@ const DeliveryLayout = () => {
       isReturnPickup,
       isExpress,
       expressService: newOrder.expressService || null,
+      orderType: newOrder.orderType || null,
       items: newOrder.items || [],
     });
     return true;
@@ -1021,6 +1024,11 @@ const DeliveryLayout = () => {
                           ? "⚡ Athreya Express request"
                           : "New order request"}
                     </h2>
+                    {!activeOrder.isReturnPickup && (
+                      <span className="inline-block rounded-full bg-primary/10 px-3 py-1 my-2 text-sm font-bold text-primary">
+                        {getOrderTypeLabel(activeOrder)}
+                      </span>
+                    )}
                     <p className="text-[14px] font-semibold text-slate-700 uppercase tracking-wider mb-4">
                       {activeOrder.isReturnPickup ? "Collect return item" : "Accept or reject"}
                     </p>

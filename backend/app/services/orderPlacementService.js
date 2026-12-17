@@ -1,3 +1,4 @@
+import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
 import mongoose from "mongoose";
 import Cart from "../models/cart.js";
 import CheckoutGroup from "../models/checkoutGroup.js";
@@ -960,6 +961,7 @@ export async function placeOrderAtomic({
       ) {
         emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
           orderId: order.orderId,
+          orderTypeLabel: getOrderTypeLabel(order),
           checkoutGroupId,
           sellerId: order.seller,
           customerId,

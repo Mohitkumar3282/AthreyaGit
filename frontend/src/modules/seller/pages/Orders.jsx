@@ -32,6 +32,7 @@ import ShimmerButton from '@/components/ui/shimmer-button';
 import { sellerApi } from '../services/sellerApi';
 import { useToast } from '@shared/components/ui/Toast';
 import { getLegacyStatusFromOrder } from '@/shared/utils/orderStatus';
+import { getOrderTypeLabel } from "@/shared/utils/orderType";
 import { Loader2 } from 'lucide-react';
 import Pagination from '@shared/components/ui/Pagination';
 import { DatePicker } from "@/components/ui/date-picker";
@@ -146,6 +147,7 @@ const Orders = () => {
                 id: order.orderId,
                 _id: order._id,
                 orderType: order.orderType || 'regular',
+                orderTypeLabel: getOrderTypeLabel(order),
                 parcelDetails: order.parcelDetails || '',
                 parcelImage: order.parcelImage || '',
                 pickupType: order.pickupType || '',
@@ -523,6 +525,7 @@ const Orders = () => {
                                                     {order.date} • {order.time}
                                                 </span>
                                                 <span>{order.items.length} {order.items.length === 1 ? 'item' : 'items'}</span>
+                                                <span className="font-bold text-primary">{order.orderTypeLabel}</span>
                                             </div>
                                             <div className="mt-3 flex items-center gap-2">
                                                 <select
@@ -596,6 +599,7 @@ const Orders = () => {
                                                     <td className="px-4 lg:px-6 py-3 lg:py-4">
                                                         <div className="flex flex-col">
                                                             <span className="text-xs font-semibold text-slate-600">{order.items.length} items</span>
+                                                            <span className="mt-1 text-xs font-bold text-primary">{order.orderTypeLabel}</span>
                                                         </div>
                                                     </td>
                                                     <td className="px-4 lg:px-6 py-3 lg:py-4">
@@ -789,6 +793,7 @@ const Orders = () => {
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                                                     <Badge variant={getStatusColor(selectedOrder.status)} className="text-[10px] font-black uppercase tracking-widest px-1.5 py-0">{selectedOrder.status}</Badge>
                                                     <span className="min-w-0 break-all text-xs font-bold text-slate-600 uppercase tracking-wide">#{selectedOrder.id}</span>
+                                                    <span className="text-xs font-bold text-primary">{selectedOrder.orderTypeLabel}</span>
                                                 </div>
                                                 {(selectedOrder.date || selectedOrder.time) && (
                                                     <p className="text-[11px] font-bold text-slate-500 mt-1.5 flex items-center gap-1.5">

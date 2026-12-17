@@ -1,3 +1,4 @@
+import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
 import mongoose from "mongoose";
 import Order from "../models/order.js";
 import DeliveryAssignment from "../models/deliveryAssignment.js";
@@ -152,6 +153,8 @@ function deliveryBroadcastPayloadFromOrder(order, extra = {}) {
       pickupLocation: previewPickupPoint(order, seller),
     },
     deliverySearchExpiresAt: order.deliverySearchExpiresAt,
+    orderType: order.orderType || "regular",
+    orderTypeLabel: getOrderTypeLabel(order),
     ...(isExpressOrder(order)
       ? {
           isExpress: true,
@@ -362,6 +365,7 @@ async function startShopAcceptanceV2(orderDoc) {
   });
   emitNotificationEvent(NOTIFICATION_EVENTS.NEW_ORDER, {
     orderId,
+    orderTypeLabel: getOrderTypeLabel(updated),
     sellerId,
     customerId: updated.customer,
   });
@@ -468,6 +472,7 @@ export async function sellerAcceptAtomic(sellerId, orderId) {
 
     emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_ASSIGNED, {
       orderId: updated.orderId,
+      orderTypeLabel: getOrderTypeLabel(updated),
       deliveryId: riderIdStr,
       sellerId: updated.seller?._id || updated.seller,
       customerId: updated.customer?._id || updated.customer,
@@ -717,6 +722,7 @@ export async function deliveryAcceptAtomic(deliveryId, orderId, idempotencyKey) 
 
   emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_ASSIGNED, {
     orderId: updated.orderId,
+    orderTypeLabel: getOrderTypeLabel(updated),
     deliveryId: deliveryOid,
     customerId: updated.customer,
     sellerId: updated.seller,
