@@ -16,6 +16,7 @@ const HAVERSINE_FALLBACK_LIMIT = () =>
  * A rider already juggling this many un-finished orders (assigned, at the
  * store, or out for delivery) is skipped when building a NEW broadcast pool —
  * they can still finish what they have, they just don't get piled on further.
+ * Exception: they are alerted when no free, active rider is in range.
  */
 const MAX_ACTIVE_ORDERS_PER_RIDER = () =>
   parseInt(process.env.DELIVERY_MAX_ACTIVE_ORDERS_PER_RIDER || "2", 10);
@@ -38,6 +39,19 @@ const BROADCAST_TOP_N = () =>
  */
 const ACTIVE_ORDER_STALE_HOURS = () =>
   Number(process.env.DELIVERY_ACTIVE_ORDER_STALE_HOURS || 6);
+
+/**
+ * A rider whose phone reported its location within this many minutes is
+ * treated as really active. Riders often stay "online" for days after they
+ * stopped working, so the online switch alone does not prove it.
+ */
+const RIDER_LIVE_MINUTES = () =>
+  Number(process.env.DELIVERY_RIDER_LIVE_MINUTES || 15);
+
+function isRiderLive(lastLocationAt) {
+  const at = lastLocationAt ? new Date(lastLocationAt).getTime() : NaN;
+  return Number.isFinite(at) && Date.now() - at <= RIDER_LIVE_MINUTES() * 60 * 1000;
+}
 
 /** Workflow states that mean a rider is still working an order. */
 const ACTIVE_ORDER_STATUSES = [
@@ -70,16 +84,23 @@ function filterByHaversine(candidates, lat, lng, maxDistanceM) {
     if (Math.abs(dlat) < 1e-5 && Math.abs(dlng) < 1e-5) continue;
     const distanceM = distanceMeters(dlat, dlng, lat, lng);
     if (distanceM <= maxDistanceM) {
-      out.push({ id: d._id.toString(), distanceM });
+      out.push({
+        id: d._id.toString(),
+        distanceM,
+        isLive: isRiderLive(d.lastLocationAt),
+      });
     }
   }
   return out;
 }
 
 /**
- * Given riders already known to be within range, drop anyone at/over their
- * active-order cap, then return only the nearest `BROADCAST_TOP_N` of what's
- * left — the pool that actually gets pinged for this broadcast attempt.
+ * Given riders already known to be within range, return the nearest
+ * `BROADCAST_TOP_N` to ping for this broadcast attempt. Riders at/over their
+ * active-order cap are left out as long as a free rider is really active
+ * nearby. If there is none, busy riders are alerted too (after the free ones):
+ * otherwise the order alerted nobody, or only riders who had stopped working,
+ * and was cancelled with "No delivery partner".
  */
 async function rankAndSelectRiders(idsWithDistance, excludeIds = []) {
   const excludeSet = new Set((excludeIds || []).map((id) => String(id)));
@@ -121,12 +142,16 @@ async function rankAndSelectRiders(idsWithDistance, excludeIds = []) {
     }
   }
 
-  const eligible = candidates.filter((c) => {
-    if (maxActive <= 0) return true;
-    return (activeCountById.get(c.id) || 0) < maxActive;
-  });
+  const hasCapacity = (c) =>
+    maxActive <= 0 || (activeCountById.get(c.id) || 0) < maxActive;
+  const free = candidates.filter(hasCapacity);
+  const eligible = free.some((c) => c.isLive) ? free : [...candidates];
 
-  eligible.sort((a, b) => a.distanceM - b.distanceM);
+  eligible.sort(
+    (a, b) =>
+      Number(hasCapacity(b)) - Number(hasCapacity(a)) ||
+      a.distanceM - b.distanceM,
+  );
 
   const topN = BROADCAST_TOP_N();
   const shortlist = topN > 0 ? eligible.slice(0, topN) : eligible;
@@ -172,7 +197,7 @@ export async function getDeliveryPartnerIdsWithinSellerRadius(sellerId, { exclud
         },
       },
     })
-      .select("_id location")
+      .select("_id location lastLocationAt")
       .lean();
 
     ranked = await rankAndSelectRiders(
@@ -193,7 +218,7 @@ export async function getDeliveryPartnerIdsWithinSellerRadius(sellerId, { exclud
       ...base,
       "location.coordinates": { $exists: true },
     })
-      .select("_id location")
+      .select("_id location lastLocationAt")
       .limit(HAVERSINE_FALLBACK_LIMIT())
       .lean();
 
@@ -228,7 +253,7 @@ export async function getDeliveryPartnerIdsWithinRadius(lat, lng, radiusKm = 5, 
         },
       },
     })
-      .select("_id location")
+      .select("_id location lastLocationAt")
       .lean();
 
     ranked = await rankAndSelectRiders(
@@ -246,7 +271,7 @@ export async function getDeliveryPartnerIdsWithinRadius(lat, lng, radiusKm = 5, 
       ...base,
       "location.coordinates": { $exists: true },
     })
-      .select("_id location")
+      .select("_id location lastLocationAt")
       .limit(HAVERSINE_FALLBACK_LIMIT())
       .lean();
 

@@ -127,10 +127,11 @@ const DeliveryLayout = () => {
   const applyFromBroadcastPayload = useCallback((payload) => {
     if (!payload?.orderId) return false;
     if (activeOrderRef.current) return true;
-    // Accepted / rejected / expired already on this phone.
+    // Accepted / rejected / taken by someone else already.
     if (shownOrderIdsRef.current.has(payload.orderId)) return true;
     // NOTE: showing the pop-up does not mark the order handled — only
-    // accept / reject / time-out do. Otherwise a refresh (or opening the app
+    // accept / reject do. A time-out does not either: the server offers the
+    // order again (up to 3 times). Otherwise a refresh (or opening the app
     // from the notification) made a still-open request vanish.
 
     const p = payload.preview;
@@ -546,7 +547,22 @@ const DeliveryLayout = () => {
     const getToken = getDeliveryToken;
     getOrderSocket(getToken);
     return onDeliveryBroadcast(getToken, (payload) => {
-      if (activeOrderRef.current || suppressIncomingModal) return;
+      const current = activeOrderRef.current;
+      if (
+        current &&
+        current.id === payload?.orderId &&
+        payload.deliverySearchExpiresAt &&
+        payload.deliverySearchExpiresAt !== current.expiresAt
+      ) {
+        // Next attempt for the request already on screen: restart its timer.
+        setActiveOrder((prev) =>
+          prev?.id === payload.orderId
+            ? { ...prev, expiresAt: payload.deliverySearchExpiresAt }
+            : prev,
+        );
+        return;
+      }
+      if (current || suppressIncomingModal) return;
       const opened = applyFromBroadcastPayload(payload);
       if (opened) return;
       fetchAvailableOrders()
@@ -849,6 +865,16 @@ const DeliveryLayout = () => {
   const skipOrder = useCallback(async ({ timedOut = false } = {}) => {
     const current = activeOrderRef.current;
     if (!current || acceptInFlightRef.current) return;
+    if (timedOut && !current.isReturnPickup) {
+      // The rider did not answer in time — that is not a rejection. Only close
+      // the pop-up. Telling the server "skip" here (as before) left this rider
+      // out of every later attempt, so the nearest rider never got the order
+      // again. The old deadline has passed, so it cannot re-open by itself;
+      // the server's next attempt comes with a new deadline.
+      setActiveOrder(null);
+      toast.error("Order request timed out");
+      return;
+    }
     try {
       console.log("Delivery Alert - Skipping order:", current.id);
       if (current.isReturnPickup) {
@@ -917,8 +943,11 @@ const DeliveryLayout = () => {
         if (stopped || !st || st.open !== false) return;
         if (acceptInFlightRef.current) return;
         if (activeOrderRef.current?.id !== orderId) return;
-        shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
-        markIncomingOrderHandled(orderId);
+        // "expired" only ends this attempt; the server may offer it again.
+        if (st.reason !== "expired") {
+          shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
+          markIncomingOrderHandled(orderId);
+        }
         setActiveOrder(null);
         if (st.reason === "accepted_by_you") {
           toast.success("You accepted this order on another device.");
