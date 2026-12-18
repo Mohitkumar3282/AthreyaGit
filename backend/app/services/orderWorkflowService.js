@@ -59,7 +59,7 @@ const STALE_DELIVERY_SEARCH_MS = () =>
 const DELIVERY_RADIUS_MULTIPLIER = () =>
   parseFloat(process.env.DELIVERY_RADIUS_MULTIPLIER || "1.5");
 const INITIAL_DELIVERY_RADIUS_M = () =>
-  parseInt(process.env.INITIAL_DELIVERY_RADIUS_METERS || "5000", 10);
+  parseInt(process.env.INITIAL_DELIVERY_RADIUS_METERS || "10000", 10);
 
 /** Athreya Express orders are customer-to-customer: no seller step, rider-first. */
 export function isExpressOrder(order) {

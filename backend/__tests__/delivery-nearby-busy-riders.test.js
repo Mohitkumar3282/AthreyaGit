@@ -26,6 +26,17 @@ jest.unstable_mockModule("../app/models/order.js", () => ({
   default: { aggregate: jest.fn(async () => activeCounts) },
 }));
 
+const alerted = [];
+jest.unstable_mockModule("../app/models/notification.js", () => ({
+  default: { distinct: async () => [], insertMany: async () => [] },
+}));
+jest.unstable_mockModule("../app/modules/notifications/notification.emitter.js", () => ({
+  emitNotificationEvent: (_type, payload) => alerted.push(payload),
+}));
+const { emitDeliveryBroadcastNearLocation: nearPickup } = await import(
+  "../app/services/orderSocketEmitter.js"
+);
+
 const {
   getDeliveryPartnerIdsWithinRadius: near,
   getDeliveryPartnerIdsWithinSellerRadius: nearShop,
@@ -69,5 +80,17 @@ describe("which riders are alerted about a new order", () => {
     riders = [rider(1, { lat: 22.7 }), rider(2)];
     activeCounts = [busy(1), busy(2)];
     expect(await search({ excludeIds: [id(2)] })).toEqual([]);
+  });
+
+  // 0.072 deg of latitude is about 8 km, 0.108 deg about 12 km.
+  test("riders up to 10 km from a shop get its order, even if the shop's radius is 5 km", async () => {
+    riders = [rider(1, { lat: 17.25 + 0.072 }), rider(2, { lat: 17.25 + 0.108 })];
+    expect(await nearShop("seller")).toEqual([id(1)]);
+  });
+
+  test("riders up to 10 km from a Home to Home pickup get it on the first try", async () => {
+    riders = [rider(1, { lat: 17.25 + 0.072 }), rider(2, { lat: 17.25 + 0.108 })];
+    await nearPickup({ lat: 17.25, lng: 80.15 }, { orderId: "H1", radiusMeters: 5000 });
+    expect(alerted.at(-1)?.deliveryIds).toEqual([id(1)]);
   });
 });

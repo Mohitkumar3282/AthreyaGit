@@ -260,6 +260,16 @@ export const AuthProvider = ({ children }) => {
         const storageKey = ROLE_STORAGE_KEYS[currentRole];
         const previousUserId = user?._id || user?.id || '';
 
+        // A logged-out rider must not be offered new orders.
+        if (currentRole === 'delivery' && token) {
+            try {
+                await axiosInstance.put('/delivery/profile', { isOnline: false }, { timeout: 6000 });
+            } catch (error) {
+                console.warn('Failed to go offline during logout:', error);
+            }
+        }
+
+        // Stop push notifications (and the order ringtone) to this phone.
         try {
             const { removeStoredFcmToken } = await import('@core/firebase/pushClient');
             await removeStoredFcmToken({ role: currentRole });

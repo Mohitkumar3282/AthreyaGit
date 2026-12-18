@@ -257,23 +257,72 @@ export function scheduleFcmRegistrationOnUserGesture({
   return remove;
 }
 
+function withTimeout(promise, ms) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => ""),
+    new Promise((resolve) => setTimeout(() => resolve(""), ms)),
+  ]);
+}
+
+/**
+ * This phone's / browser's push token, for logout. The saved copy is used
+ * first; when it is missing (storage cleared, app updated, saved under
+ * another build) the token is asked from the phone itself. Without this,
+ * logout found no token, removed nothing, and the logged-out seller or rider
+ * kept getting order alerts and the ringtone.
+ */
+async function currentDeviceFcmToken(role) {
+  const stored = String(getStoredFcmToken(role) || "").trim();
+  if (stored) return stored;
+  if (typeof window === "undefined") return "";
+  if (window.Flutter) {
+    return String((await withTimeout(appZetoBridge.getFcmToken(), 4000)) || "").trim();
+  }
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return "";
+    if (!(await isSupported().catch(() => false))) return "";
+    const app = getFirebaseApp();
+    const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+    const reg = await navigator.serviceWorker?.getRegistration?.("/");
+    if (!app || !vapidKey || !reg) return "";
+    return String(
+      (await withTimeout(
+        getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg }),
+        4000,
+      )) || "",
+    ).trim();
+  } catch {
+    return "";
+  }
+}
+
 export async function removeStoredFcmToken({
   role = "customer",
   token = "",
 } = {}) {
-  const candidateToken = String(token || getStoredFcmToken(role) || "").trim();
+  const candidateToken = String(token || "").trim() || (await currentDeviceFcmToken(role));
   if (!candidateToken) {
     clearStoredFcmToken(role);
     return false;
   }
 
-  await axiosInstance.delete("/push/remove", {
-    data: {
-      token: candidateToken,
-    },
-  });
-
-  clearStoredFcmToken(role);
+  try {
+    // Works even when the login has already expired.
+    await axiosInstance.post(
+      "/push/unregister",
+      { token: candidateToken },
+      { timeout: 8000 },
+    );
+  } catch (error) {
+    if (error?.response?.status !== 404) throw error;
+    // Server not updated yet: older, login-only route.
+    await axiosInstance.delete("/push/remove", {
+      data: { token: candidateToken },
+      timeout: 8000,
+    });
+  } finally {
+    clearStoredFcmToken(role);
+  }
   return true;
 }
 

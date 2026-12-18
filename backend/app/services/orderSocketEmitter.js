@@ -7,7 +7,8 @@ import Notification from "../models/notification.js";
 import { 
   getDeliveryPartnerIdsWithinSellerRadius,
   getDeliveryPartnerIdsWithinCustomerRadius,
-  getDeliveryPartnerIdsWithinRadius
+  getDeliveryPartnerIdsWithinRadius,
+  riderSearchRadiusKm,
 } from "./deliveryNearbyService.js";
 import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
@@ -264,7 +265,7 @@ export async function emitDeliveryBroadcastNearLocation(location, payload, { exc
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
   const radiusKm = Math.max(
-    1,
+    riderSearchRadiusKm(),
     Math.round((payload?.radiusMeters || 5000) / 1000),
   );
   const ids = await getDeliveryPartnerIdsWithinRadius(lat, lng, radiusKm, { excludeIds });

@@ -246,13 +246,49 @@ export const removePushToken = async (req, res) => {
       return handleResponse(res, 401, "Unauthorized");
     }
 
-    const filter = token
-      ? { userId, role, token }
-      : { userId, role };
+    // A given token is this phone's: remove it whoever it was last saved
+    // for, so a logged-out phone gets no more pushes.
+    const filter = token ? { token } : { userId, role };
     const result = await PushToken.deleteMany(filter);
 
     return handleResponse(res, 200, "Push token removed successfully", {
       deletedTokens: Number(result.deletedCount || 0),
+    });
+  } catch (error) {
+    return handleResponse(res, 500, error.message);
+  }
+};
+
+/**
+ * Logout from a phone: stop push notifications to it. Needs no login, because
+ * the login may already have expired when the user taps "Log out" — that left
+ * the token switched on, so logged-out sellers and riders kept getting order
+ * alerts and the ringtone. Only someone holding the token (the phone itself)
+ * can switch it off.
+ */
+export const unregisterPushToken = async (req, res) => {
+  try {
+    const token = String(req.body?.token || "").trim();
+    if (!token || token.length > 4096) {
+      return handleResponse(res, 400, "Push token is required");
+    }
+    const doc = await PushToken.findOneAndDelete({ token }).lean();
+
+    // A rider logged out of the last phone that gets pushes stops getting
+    // new orders too (login switches them online; logout switches them off).
+    if (doc?.role === "delivery" && doc.userId) {
+      const others = await PushToken.countDocuments({
+        userId: doc.userId,
+        role: "delivery",
+        isActive: true,
+      });
+      if (!others) {
+        await Delivery.updateOne({ _id: doc.userId }, { $set: { isOnline: false } });
+      }
+    }
+
+    return handleResponse(res, 200, "Push token removed", {
+      deletedTokens: doc ? 1 : 0,
     });
   } catch (error) {
     return handleResponse(res, 500, error.message);
@@ -624,6 +660,7 @@ export const getBroadcastAudienceStats = async (req, res) => {
 export default {
   registerPushToken,
   removePushToken,
+  unregisterPushToken,
   getNotifications,
   markNotificationsRead,
   getNotificationPreferences,

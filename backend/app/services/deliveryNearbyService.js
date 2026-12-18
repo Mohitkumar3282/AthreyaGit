@@ -48,6 +48,17 @@ const ACTIVE_ORDER_STALE_HOURS = () =>
 const RIDER_LIVE_MINUTES = () =>
   Number(process.env.DELIVERY_RIDER_LIVE_MINUTES || 15);
 
+/**
+ * Riders within this many km of the pickup point (shop, or the customer's
+ * pickup address for Athreya Express) receive the order. Separate from the
+ * seller's `serviceRadius`, which decides which customers can see the shop.
+ * A seller with a larger service radius keeps it.
+ */
+export function riderSearchRadiusKm() {
+  const n = Number(process.env.DELIVERY_RIDER_RADIUS_KM || 10);
+  return Number.isFinite(n) && n > 0 ? n : 10;
+}
+
 function isRiderLive(lastLocationAt) {
   const at = lastLocationAt ? new Date(lastLocationAt).getTime() : NaN;
   return Number.isFinite(at) && Date.now() - at <= RIDER_LIVE_MINUTES() * 60 * 1000;
@@ -179,7 +190,7 @@ export async function getDeliveryPartnerIdsWithinSellerRadius(sellerId, { exclud
   if (Math.abs(lat) < 1e-5 && Math.abs(lng) < 1e-5) return [];
 
   const radiusKm = Math.min(
-    Math.max(Number(seller.serviceRadius) || 5, 1),
+    Math.max(Number(seller.serviceRadius) || 5, riderSearchRadiusKm(), 1),
     100,
   );
   const maxDistanceM = radiusKm * 1000;

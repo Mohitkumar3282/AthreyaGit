@@ -6,6 +6,7 @@ import CheckoutGroup from "../models/checkoutGroup.js";
 import OrderOtp from "../models/orderOtp.js";
 import { WORKFLOW_STATUS } from "../constants/orderWorkflow.js";
 import { distanceMeters } from "../utils/geoUtils.js";
+import { riderSearchRadiusKm } from "./deliveryNearbyService.js";
 import {
   orderMatchQueryFlexible,
 } from "../utils/orderLookup.js";
@@ -262,7 +263,7 @@ async function resolveNearbySellerIds(deliveryPartner, userId) {
     location: {
       $near: {
         $geometry: deliveryPartner.location,
-        $maxDistance: 5000,
+        $maxDistance: Math.max(riderSearchRadiusKm() * 1000, 5000),
       },
     },
   }).select("_id");
@@ -285,10 +286,13 @@ async function resolveNearbySellerIds(deliveryPartner, userId) {
   };
 }
 
-function filterV2OrdersByRadius(v2Orders, deliveryCoords) {
+export function filterV2OrdersByRadius(v2Orders, deliveryCoords) {
   const [dlng, dlat] = deliveryCoords;
+  const riderM = riderSearchRadiusKm() * 1000;
   return v2Orders.filter((order) => {
-    const searchR = order.deliverySearchMeta?.radiusMeters || 5000;
+    // Same distances as the alert (deliveryNearbyService), so a rider who
+    // got the notification also finds the order in the app.
+    const searchR = Math.max(order.deliverySearchMeta?.radiusMeters || 0, riderM);
 
     // Athreya Express: the job is anchored at the customer's pickup point
     // (a home, a shop, a cargo office), not at a seller store, so match the
@@ -306,7 +310,7 @@ function filterV2OrdersByRadius(v2Orders, deliveryCoords) {
     const [slng, slat] = coords;
     const serviceKm = Number(order.seller?.serviceRadius ?? 5);
     const serviceM = Math.max(serviceKm, 0) * 1000;
-    const maxR = Math.min(searchR, serviceM);
+    const maxR = Math.min(Math.max(serviceM, riderM), 100 * 1000);
     return distanceMeters(dlat, dlng, slat, slng) <= maxR;
   });
 }
