@@ -227,7 +227,7 @@ const OrderDetailPage = () => {
   const routeOriginRef = useRef(null);
   const routeRequestRef = useRef({ phase: "", startedAt: 0 });
   const [returnCountdown, setReturnCountdown] = useState(null);
-  const refreshRef = useRef({ inFlight: false, lastAt: 0 });
+  const refreshRef = useRef({ inFlight: false, lastAt: 0, timer: null });
   const extraRoomRef = useRef("");
 
   // Single source of truth for the various ids that may refer to this
@@ -308,11 +308,22 @@ const OrderDetailPage = () => {
     }
 
     const refresh = () => {
-      const now = Date.now();
-      if (refreshRef.current.inFlight) return;
-      if (now - refreshRef.current.lastAt < 2000) return;
-      refreshRef.current.lastAt = now;
-      refreshRef.current.inFlight = true;
+      const state = refreshRef.current;
+      if (state.timer) return;
+      // Too soon (or a load is still running): run once more afterwards instead
+      // of dropping it, or the last of two quick updates never reaches the screen.
+      const wait = state.inFlight
+        ? 500
+        : Math.max(0, state.lastAt + 2000 - Date.now());
+      if (wait > 0) {
+        state.timer = setTimeout(() => {
+          state.timer = null;
+          refresh();
+        }, wait);
+        return;
+      }
+      state.lastAt = Date.now();
+      state.inFlight = true;
       customerApi
         .getOrderDetails(orderId)
         .then(async (r) => {
@@ -349,7 +360,8 @@ const OrderDetailPage = () => {
     const offOtp = onCustomerOtp(getToken, (payload) => {
       if (matchesOrderIdentifier(payload?.orderId, identifiersRef.current) && (payload?.code || payload?.otp)) {
         setHandoffOtp(payload.code || payload.otp);
-        toast.info("Delivery OTP received — share with rider if asked.");
+        // Same id: the event arrives through two rooms, show it once.
+        toast.info("Delivery OTP received — share with rider if asked.", { id: "delivery-otp" });
       }
     });
     const offReturnOtp = onReturnPickupOtp(getToken, (payload) => {
@@ -367,8 +379,20 @@ const OrderDetailPage = () => {
     const offCancellationStatus = onCancellationStatusUpdate(getToken, (payload) => {
       refresh();
     });
+    // Updates sent while the phone was offline or the app was in the background
+    // are never re-sent, so read the order again once we are back.
+    const socket = getOrderSocket(getToken);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    socket?.on("connect", refresh);
+    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
+      socket?.off("connect", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearTimeout(refreshRef.current.timer);
+      refreshRef.current.timer = null;
       offStatus();
       offOtp();
       offReturnOtp();
@@ -1220,13 +1244,25 @@ const OrderDetailPage = () => {
               <div className="flex items-center gap-2 mb-1">
                 <p className="text-xs font-bold text-orange-600 uppercase tracking-wider">Pickup Location</p>
               </div>
-              <h4 className="font-bold text-slate-900 text-base mb-1">Store Location</h4>
+              <h4 className="font-bold text-slate-900 text-base mb-1">
+                {(order.orderType === "custom_pickup"
+                  ? order.pickupAddress?.name
+                  : order.seller?.shopName || order.seller?.name) || "Store Location"}
+              </h4>
               <p className="text-sm text-slate-500 leading-relaxed">
-                {order.address?.address || "Address not available"}
+                {(order.orderType === "custom_pickup"
+                  ? order.pickupAddress?.address
+                  : order.seller?.address) || "Address not available"}
               </p>
             </div>
             <button
-              onClick={handleOpenInMaps}
+              onClick={() =>
+                pickupLocation &&
+                window.open(
+                  `https://www.google.com/maps/search/?api=1&query=${pickupLocation.lat},${pickupLocation.lng}`,
+                  "_blank",
+                )
+              }
               className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-colors flex-shrink-0"
             >
               <Navigation2 size={18} className="text-slate-700" />
@@ -1503,7 +1539,9 @@ const OrderDetailPage = () => {
                 )}
                 <div className="border-t border-slate-200 mt-3 pt-3 flex justify-between items-center px-1">
                   <span className="text-base font-[1000] text-slate-900 uppercase">
-                    Total Paid
+                    {order.paymentStatus === "PAID" || status === "delivered"
+                      ? "Total Paid"
+                      : "Total"}
                   </span>
                   <div className="flex items-baseline gap-2">
                     {originalOrderTotal > totalPaidNum && (
@@ -1522,7 +1560,7 @@ const OrderDetailPage = () => {
         })()}
 
         {/* COINS EARNED Interactive Card */}
-        {order.coins?.earned > 0 && (
+        {order.coins?.earned > 0 && status !== "cancelled" && (
           <motion.div
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}

@@ -1206,7 +1206,7 @@ const CheckoutPage = () => {
           postOrderNavigateRef.current = null;
         }
         setShowSuccess(false);
-        showToast("Order cancelled — seller did not accept in time.", "error");
+        showToast("Order cancelled — the shop could not accept it.", "error");
         navigate(`/orders/${orderId}`, { replace: true });
         return true;
       }

@@ -39,6 +39,14 @@ import { sellerApi } from "../services/sellerApi";
 import { toast } from "sonner";
 import { useSellerOrders } from "../context/SellerOrdersContext";
 
+// The server hides the customer's bill, address and payment from sellers, so the
+// amount shown here is the value of the seller's own items.
+const sellerItemsTotal = (order) =>
+  (order.items || []).reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
+    0,
+  );
+
 const Dashboard = () => {
   const navigate = useNavigate();
   const { orders: ordersFromContext, ordersLoading, refreshOrders } =
@@ -213,12 +221,13 @@ const Dashboard = () => {
         name: order.customer?.name || "Customer",
         phone: order.customer?.phone || "",
       },
-      address: addressStr || "—",
+      address: addressStr,
       items,
-      total: Number(order.pricing?.total ?? 0),
+      total: sellerItemsTotal(order),
       status: order.status || "pending",
-      payment:
-        order.payment?.method === "cash" || order.payment?.method === "cod"
+      payment: !order.payment?.method
+        ? ""
+        : order.payment.method === "cash" || order.payment.method === "cod"
           ? "Cash on Delivery"
           : "Online Paid",
     };
@@ -489,7 +498,7 @@ const Dashboard = () => {
                     <span className="text-sm text-slate-600">{new Date(order.createdAt).toLocaleDateString()}</span>
                   </td>
                   <td className="py-4 px-4 align-middle">
-                    <span className="text-sm font-semibold text-slate-900">₹{order.pricing?.total || 0}</span>
+                    <span className="text-sm font-semibold text-slate-900">₹{sellerItemsTotal(order)}</span>
                   </td>
                   <td className="py-4 px-4 align-middle">
                     <Badge variant={getStatusColor(order.status)} className="capitalize">
@@ -564,6 +573,7 @@ const Dashboard = () => {
               <div className="px-4 py-4 sm:px-6 sm:py-5 overflow-y-auto scrollbar-hide flex-1">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
                   <div className="space-y-3 sm:space-y-4">
+                    {selectedOrder.address && (
                     <div>
                       <h4 className="text-xs font-black text-slate-600 uppercase tracking-widest mb-2 flex items-center gap-2">
                         <HiOutlineMapPin className="h-3 w-3 text-primary" />{" "}
@@ -573,6 +583,8 @@ const Dashboard = () => {
                         {selectedOrder.address}
                       </p>
                     </div>
+                    )}
+                    {selectedOrder.customer.phone && (
                     <div>
                       <h4 className="text-xs font-black text-slate-600 uppercase tracking-widest mb-2 flex items-center gap-2">
                         <HiOutlinePhone className="h-3 w-3 text-brand-500" />{" "}
@@ -587,6 +599,7 @@ const Dashboard = () => {
                         </p>
                       </div>
                     </div>
+                    )}
                   </div>
                   <div className="space-y-3 sm:space-y-4">
                     <div className="bg-primary/5 p-3 sm:p-4 rounded-3xl border border-primary/10">
@@ -594,26 +607,9 @@ const Dashboard = () => {
                         Order Summary
                       </h4>
                       <div className="space-y-2">
-                        <div className="flex justify-between text-xs">
-                          <span className="font-bold text-slate-600">
-                            Subtotal
-                          </span>
-                          <span className="font-black text-slate-900">
-                            ₹{(selectedOrder.total - 10).toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-xs">
-                          <span className="font-bold text-slate-600">
-                            Delivery Fee
-                          </span>
-                          <span className="font-black text-brand-600">
-                            ₹10.00
-                          </span>
-                        </div>
-                        <div className="h-px bg-primary/10 my-2" />
                         <div className="flex justify-between text-sm">
                           <span className="font-black text-slate-900">
-                            Total
+                            Items Total
                           </span>
                           <span className="font-black text-primary">
                             ₹{selectedOrder.total.toFixed(2)}
@@ -621,6 +617,7 @@ const Dashboard = () => {
                         </div>
                       </div>
                     </div>
+                    {selectedOrder.payment && (
                     <div className="bg-slate-900 p-3 sm:p-4 rounded-3xl text-white shadow-xl shadow-slate-900/10">
                       <h4 className="text-xs font-black text-slate-600 uppercase tracking-widest mb-2">
                         Payment Status
@@ -632,6 +629,7 @@ const Dashboard = () => {
                         </span>
                       </div>
                     </div>
+                    )}
                   </div>
                 </div>
 

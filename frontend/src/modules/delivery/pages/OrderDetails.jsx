@@ -529,8 +529,12 @@ const OrderDetails = () => {
       }
     } catch (error) {
       console.error("Failed to update status", error);
-      const message = error.response?.data?.message || "Failed to update status";
-      toast.error(message);
+      toast.error(
+        error?.response?.data?.message || error?.message || "Failed to update status",
+      );
+      // Bring the slider back so the rider can try again.
+      setIsSlideComplete(false);
+      setDragX(0);
     }
   };
 
@@ -1259,9 +1263,11 @@ const OrderDetails = () => {
                 </div>
                 <div>
                   <span>Custom Pickup Details</span>
-                  <span className="ml-2 text-[14px] font-normal text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full">
-                    {order.pickupType === "pay_and_collect" ? "Pay & Collect" : "Prepaid"}
-                  </span>
+                  {(usesBillPickup || order.pickupType === "pay_and_collect") && (
+                    <span className="ml-2 text-[14px] font-normal text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full">
+                      {order.pickupType === "pay_and_collect" ? "Pay & Collect" : "Prepaid"}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1287,7 +1293,11 @@ const OrderDetails = () => {
                   <p className="text-[14px] font-bold mt-0.5">
                     {order.pickupType === "pay_and_collect"
                       ? `Pay cash ₹${order.billAmount} at shop and collect`
-                      : "Collect prepaid parcel from shop"}
+                      : !usesBillPickup
+                        ? "Collect the parcel from the sender"
+                        : order.expressService === "cargo_to_home"
+                          ? "Collect prepaid parcel from cargo office"
+                          : "Collect prepaid parcel from shop"}
                   </p>
                 </div>
                 {order.pickupType === "pay_and_collect" && (

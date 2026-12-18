@@ -33,12 +33,23 @@ function truncateText(text, maxLen = 140) {
   return `${value.slice(0, Math.max(0, maxLen - 3))}...`;
 }
 
+const LIVE_SITE_URL = "https://athreyadelivery.com";
+
+function isLocalAddress(url) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url);
+}
+
+/**
+ * Website address put in notification links. A phone can never open
+ * "localhost", so if FRONTEND_URL is missing or still the development value,
+ * the live site is used: otherwise tapping an alert opened a dead page instead
+ * of the order's Accept / Reject pop-up.
+ */
 function getFrontendBaseUrl() {
-  const explicit =
-    process.env.FRONTEND_URL ||
-    process.env.WEB_APP_URL ||
-    "http://localhost:5173";
-  return String(explicit).trim().replace(/\/+$/, "");
+  const usable = [process.env.FRONTEND_URL, process.env.WEB_APP_URL]
+    .map((url) => String(url || "").trim().replace(/\/+$/, ""))
+    .find((url) => url && !isLocalAddress(url));
+  return usable || LIVE_SITE_URL;
 }
 
 function buildOrderLink(orderId, role) {

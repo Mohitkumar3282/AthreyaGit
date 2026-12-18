@@ -2,7 +2,8 @@ import { isSupported, getMessaging, getToken, onMessage } from "firebase/messagi
 import { getFirebaseApp } from "./client";
 import axiosInstance from "@core/api/axios";
 import appZetoBridge from "../../lib/appZetoBridge";
-import { rawGet, rawSet, rawRemove, KEY_PREFIXES } from "@core/utils/storage";
+import { getStoredAuthToken } from "@core/utils/authStorage";
+import { rawGet, rawSet, rawRemove, KEY_PREFIXES, STORAGE_KEYS } from "@core/utils/storage";
 
 let foregroundListenerStarted = false;
 let foregroundUnsubscribe = null;
@@ -17,6 +18,12 @@ function inOrder(task) {
 }
 const GESTURE_EVENTS = ["pointerdown", "touchstart", "click", "keydown"];
 const gestureHandlers = new Map();
+
+// Logins the server can end by themselves (see unregisterPushToken).
+const LOGIN_KEYS = {
+  seller: STORAGE_KEYS.AUTH_SELLER,
+  delivery: STORAGE_KEYS.AUTH_DELIVERY,
+};
 
 function registeredKey(role = "customer") {
   return `${KEY_PREFIXES.PUSH_REGISTERED}${String(role || "customer").toLowerCase()}`;
@@ -311,7 +318,24 @@ export async function removeStoredFcmToken({
   token = "",
   onlyIf = () => true,
 } = {}) {
-  const candidateToken = String(token || "").trim() || (await currentDeviceFcmToken(role));
+  const known = String(token || "").trim() || String(getStoredFcmToken(role) || "").trim();
+  // Token not known here: first end it by login, straight away. Asking the
+  // phone for its token can take seconds or fail, and the user may already
+  // have closed the app by then.
+  let endedByLogin = false;
+  if (!known && onlyIf() && getStoredAuthToken(LOGIN_KEYS[role])) {
+    endedByLogin = await inOrder(() =>
+      axiosInstance.post("/push/unregister", { role }, { timeout: 8000 }),
+    ).then(
+      () => true,
+      () => false,
+    );
+  }
+  const candidateToken = known || (await currentDeviceFcmToken(role));
+  if (!candidateToken && endedByLogin) {
+    clearStoredFcmToken(role);
+    return true;
+  }
   return inOrder(() => removeTokenNow({ role, candidateToken, onlyIf }));
 }
 

@@ -13,7 +13,18 @@ jest.unstable_mockModule("../app/modules/notifications/token.model.js", () => ({
     }),
     countDocuments: async (q) =>
       tokens.filter((t) => t.userId === q.userId && t.role === q.role && t.isActive).length,
-    deleteMany: async () => ({ deletedCount: 0 }),
+    deleteMany: async (q) => {
+      const before = tokens.length;
+      tokens = tokens.filter(
+        (t) => !(t.userId === q.userId && t.role === q.role && +t.loginExpiresAt === +q.loginExpiresAt),
+      );
+      return { deletedCount: before - tokens.length };
+    },
+    updateMany: async (q, u) => {
+      tokens
+        .filter((t) => t.userId === q.userId && t.role === q.role && t.isActive && !t.loginExpiresAt)
+        .forEach((t) => Object.assign(t, u.$set));
+    },
   },
 }));
 jest.unstable_mockModule("../app/models/delivery.js", () => ({
@@ -25,11 +36,11 @@ const { unregisterPushToken } = await import(
 );
 const routes = await import("../app/modules/notifications/notification.routes.js");
 
-const call = async (body) => {
+const call = async (body, user) => {
   const res = { statusCode: 0, body: null };
   res.status = (c) => ((res.statusCode = c), res);
   res.json = (b) => ((res.body = b), res);
-  await unregisterPushToken({ body }, res);
+  await unregisterPushToken({ body, user }, res);
   return res;
 };
 const tk = (token, userId, role) => ({ token, userId, role, isActive: true });
@@ -76,4 +87,43 @@ test("seller logout keeps the token when that phone is now logged in as a custom
   tokens = [tk("phone", "c1", "customer")];
   await call({ token: "phone", role: "seller" });
   expect(tokens).toHaveLength(1);
+});
+
+describe("logout when the app does not know its own token", () => {
+  const exp = 1798182882;
+  const seller = { id: "s1", role: "seller", exp };
+  const saved = (token, at) => ({ ...tk(token, "s1", "seller"), loginExpiresAt: new Date(at * 1000) });
+
+  test("the phone saved by this login is removed, another logged-in phone stays", async () => {
+    tokens = [saved("this-phone", exp), saved("other-phone", exp + 60)];
+    const res = await call({ role: "seller" }, seller);
+    expect(res.body.result.deletedTokens).toBe(1);
+    expect(tokens.map((t) => t.token)).toEqual(["other-phone"]);
+  });
+
+  test("an old phone with an unknown login stops ringing too", async () => {
+    tokens = [saved("this-phone", exp), tk("phone-from-14-dec", "s1", "seller")];
+    await call({ role: "seller" }, seller);
+    expect(tokens.filter((t) => t.isActive)).toEqual([]);
+  });
+
+  test("other shops are not touched", async () => {
+    tokens = [tk("their-phone", "s2", "seller"), saved("this-phone", exp)];
+    await call({ role: "seller" }, seller);
+    expect(tokens).toEqual([tk("their-phone", "s2", "seller")]);
+  });
+
+  test("a customer login cannot end a seller login", async () => {
+    tokens = [saved("this-phone", exp)];
+    const res = await call({ role: "seller" }, { id: "s1", role: "customer", exp });
+    expect(res.statusCode).toBe(400);
+    expect(tokens).toHaveLength(1);
+  });
+
+  test("a rider goes offline", async () => {
+    tokens = [{ ...tk("rider-phone", "r1", "delivery"), loginExpiresAt: new Date(exp * 1000) }];
+    await call({ role: "delivery" }, { id: "r1", role: "delivery", exp });
+    expect(tokens).toEqual([]);
+    expect(riderUpdates).toEqual([["r1", { isOnline: false }]]);
+  });
 });

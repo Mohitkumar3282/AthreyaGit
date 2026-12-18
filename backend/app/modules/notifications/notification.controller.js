@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import Notification from "./notification.model.js";
 import PushToken from "./token.model.js";
-import { loggedInTokenFilter } from "./token.session.js";
+import { loggedInTokenFilter, needsLogin, retireUntrackedTokens } from "./token.session.js";
 import NotificationPreference from "./preference.model.js";
 import handleResponse from "../../utils/helper.js";
 import getPagination from "../../utils/pagination.js";
@@ -214,6 +214,8 @@ export const registerPushToken = async (req, res) => {
       },
     ).lean();
 
+    if (req.user.exp) await retireUntrackedTokens(PushToken, { userId, role });
+
     const bearerToken = resolveBearerToken(req);
     const userModelName = ROLE_TO_USER_MODEL[role];
     const userDoc = await fetchLoginUser(userModelName, userId);
@@ -267,36 +269,54 @@ export const removePushToken = async (req, res) => {
  * the token switched on, so logged-out sellers and riders kept getting order
  * alerts and the ringtone. Only someone holding the token (the phone itself)
  * can switch it off.
+ * If the login is still valid, everything saved by that login is removed too:
+ * the app does not always know its own token at logout, and then nothing was
+ * removed.
  */
 export const unregisterPushToken = async (req, res) => {
   try {
     const token = String(req.body?.token || "").trim();
-    if (!token || token.length > 4096) {
+    const role = String(req.body?.role || "").trim().toLowerCase();
+    const loginRole = resolveRole(req);
+    const login =
+      req.user?.id && req.user.exp && needsLogin(loginRole) && loginRole === role
+        ? {
+            userId: req.user.id,
+            role,
+            loginExpiresAt: new Date(req.user.exp * 1000),
+          }
+        : null;
+    if ((!token && !login) || token.length > 4096) {
       return handleResponse(res, 400, "Push token is required");
     }
     // Only the login that ended: the same phone may by now be logged in to
     // another part of the app (e.g. seller logged out, customer logged in).
-    const role = String(req.body?.role || "").trim().toLowerCase();
-    const doc = await PushToken.findOneAndDelete(
-      role ? { token, role } : { token },
-    ).lean();
+    const doc = token
+      ? await PushToken.findOneAndDelete(role ? { token, role } : { token }).lean()
+      : null;
+    const byLogin = login
+      ? Number((await PushToken.deleteMany(login)).deletedCount || 0)
+      : 0;
+
+    const ended = doc || login;
+    if (login || doc?.loginExpiresAt) await retireUntrackedTokens(PushToken, ended);
 
     // A rider logged out of the last phone that gets pushes stops getting
     // new orders too (login switches them online; logout switches them off).
-    if (doc?.role === "delivery" && doc.userId) {
+    if (ended?.role === "delivery" && ended.userId) {
       const others = await PushToken.countDocuments({
-        userId: doc.userId,
+        userId: ended.userId,
         role: "delivery",
         isActive: true,
         ...loggedInTokenFilter("delivery"),
       });
       if (!others) {
-        await Delivery.updateOne({ _id: doc.userId }, { $set: { isOnline: false } });
+        await Delivery.updateOne({ _id: ended.userId }, { $set: { isOnline: false } });
       }
     }
 
     return handleResponse(res, 200, "Push token removed", {
-      deletedTokens: doc ? 1 : 0,
+      deletedTokens: (doc ? 1 : 0) + byLogin,
     });
   } catch (error) {
     return handleResponse(res, 500, error.message);

@@ -60,6 +60,12 @@ function dedupeKeyForNotification(eventType, notification, payload = {}) {
     orderRef = `${payload.transactionId || "withdrawal"}:${payload.status || "updated"}`;
   } else if (eventType === NOTIFICATION_EVENTS.SELLER_APPLICATION_REVIEWED) {
     orderRef = `${notification?.userId || "seller"}:${payload.applicationStatus || "reviewed"}:${payload.reviewedAt || "reviewed"}`;
+  } else if (
+    eventType === NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST &&
+    payload.searchDeadline
+  ) {
+    // Each search attempt has its own deadline: one alert per attempt.
+    orderRef = `${payload.orderId || "order"}:${new Date(payload.searchDeadline).getTime()}`;
   } else if (isOtpEvent(eventType)) {
     // Each regenerated OTP is a new code and must reach the user, so key on
     // the OTP's expiry rather than only the order (which would suppress

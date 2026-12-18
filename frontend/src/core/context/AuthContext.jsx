@@ -260,14 +260,13 @@ export const AuthProvider = ({ children }) => {
         const storageKey = ROLE_STORAGE_KEYS[currentRole];
         const previousUserId = user?._id || user?.id || '';
 
-        // A logged-out rider must not be offered new orders.
-        if (currentRole === 'delivery' && token) {
-            try {
-                await axiosInstance.put('/delivery/profile', { isOnline: false }, { timeout: 6000 });
-            } catch (error) {
-                console.warn('Failed to go offline during logout:', error);
-            }
-        }
+        // A logged-out rider must not be offered new orders. Runs together with
+        // the push removal below, so that one is not held up by a slow network.
+        const goOffline = currentRole === 'delivery' && token
+            ? axiosInstance
+                .put('/delivery/profile', { isOnline: false }, { timeout: 6000 })
+                .catch((error) => console.warn('Failed to go offline during logout:', error))
+            : null;
 
         // Stop push notifications (and the order ringtone) to this phone.
         try {
@@ -276,6 +275,7 @@ export const AuthProvider = ({ children }) => {
         } catch (error) {
             console.warn('Failed to remove push token during logout:', error);
         }
+        await goOffline;
 
         if (storageKey) {
             rawRemove(storageKey);

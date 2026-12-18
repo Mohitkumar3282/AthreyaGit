@@ -114,7 +114,7 @@ export function getCurrentPositionWithCache(onSuccess, onHardFail, options = {})
       onSuccess({ lat: c.lat, lng: c.lng, fromCache: true });
       return;
     }
-    onHardFail?.();
+    onHardFail?.(new Error("Could not get your location. Turn on GPS and try again."));
   };
 
   if (typeof navigator === "undefined" || !navigator.geolocation) {

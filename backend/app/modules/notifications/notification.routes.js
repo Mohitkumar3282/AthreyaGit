@@ -1,5 +1,5 @@
 import express from "express";
-import { allowRoles, verifyToken } from "../../middleware/authMiddleware.js";
+import { allowRoles, optionalVerifyToken, verifyToken } from "../../middleware/authMiddleware.js";
 import {
   registerPushToken,
   removePushToken,
@@ -30,7 +30,7 @@ notificationRouter.patch("/read/:id", markNotificationsRead);
 
 const pushRouter = express.Router();
 // Logout: no login needed (it may have expired) — see unregisterPushToken.
-pushRouter.post("/unregister", unregisterPushToken);
+pushRouter.post("/unregister", optionalVerifyToken, unregisterPushToken);
 pushRouter.use(verifyToken);
 pushRouter.post("/register", registerPushToken);
 pushRouter.delete("/remove", removePushToken);

@@ -161,11 +161,11 @@ export function emitToOrder(orderId, { event, payload }) {
 }
 
 /**
- * Riders (from `ids`) who have NOT yet been sent a request notification for
- * this order. Lets each wider retry push-notify newly reached riders without
- * buzzing riders who were already alerted on an earlier attempt.
+ * Riders (from `ids`) who do not have this order in their in-app notification
+ * list yet, so a retry does not add it twice. (The phone alert is repeated on
+ * every attempt, see pushDeliveryRequest.)
  */
-async function ridersNotYetAlerted(orderId, ids) {
+async function ridersWithoutInboxRow(orderId, ids) {
   if (!orderId || !ids.length) return ids;
   try {
     const alreadyAlerted = await Notification.distinct("recipient", {
@@ -177,9 +177,25 @@ async function ridersNotYetAlerted(orderId, ids) {
     const alerted = new Set(alreadyAlerted.map((r) => String(r)));
     return ids.filter((id) => !alerted.has(String(id)));
   } catch (e) {
-    console.warn("[ridersNotYetAlerted]", e.message);
+    console.warn("[ridersWithoutInboxRow]", e.message);
     return [];
   }
+}
+
+/**
+ * Phone alert for an order request. Sent on every search attempt to each rider
+ * who has not answered (riders who rejected are already left out of `ids`):
+ * with the app closed this is the only way to reach them, and a single alert
+ * per order was easily missed. The phone replaces the earlier alert of the
+ * same order instead of stacking them.
+ */
+function pushDeliveryRequest(payload, ids) {
+  emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
+    orderId: payload.orderId,
+    orderTypeLabel: payload.orderTypeLabel,
+    deliveryIds: ids,
+    searchDeadline: payload.deliverySearchExpiresAt,
+  });
 }
 
 /**
@@ -211,20 +227,11 @@ export async function emitDeliveryBroadcastForSeller(sellerId, payload, { exclud
     }
   }
 
-  // Push + in-app notification for riders not alerted yet. On a wider retry
-  // this reaches the newly included riders only (previously retries sent no
-  // push at all, so riders who came into range never got a notification).
-  const newIds = payload.retryAttempt
-    ? await ridersNotYetAlerted(payload.orderId, ids)
-    : ids;
+  pushDeliveryRequest(payload, ids);
 
-  if (newIds.length > 0) {
-    emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
-      orderId: payload.orderId,
-      orderTypeLabel: payload.orderTypeLabel,
-      deliveryIds: newIds,
-    });
-  }
+  const newIds = payload.retryAttempt
+    ? await ridersWithoutInboxRow(payload.orderId, ids)
+    : ids;
 
   if (newIds.length > 0) {
     try {
@@ -289,18 +296,13 @@ export async function emitDeliveryBroadcastNearLocation(location, payload, { exc
     }
   }
 
-  // See emitDeliveryBroadcastForSeller: retries alert newly reached riders.
+  pushDeliveryRequest(payload, ids);
+
   const newIds = payload.retryAttempt
-    ? await ridersNotYetAlerted(payload.orderId, ids)
+    ? await ridersWithoutInboxRow(payload.orderId, ids)
     : ids;
 
   if (newIds.length > 0) {
-    emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
-      orderId: payload.orderId,
-      orderTypeLabel: payload.orderTypeLabel,
-      deliveryIds: newIds,
-    });
-
     try {
       await Notification.insertMany(
         newIds.map((id) => ({

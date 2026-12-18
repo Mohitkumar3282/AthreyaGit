@@ -88,9 +88,9 @@ export const formatDistance = (meters) => {
 
 /* ------------------------------ estimation ------------------------------ */
 
-/** Straight-line metres -> minutes on the road. */
+/** Straight-line metres -> minutes on the road (0 m = already there = 0 min). */
 export const minutesForStraightMeters = (meters) =>
-  Number.isFinite(meters) && meters > 0
+  Number.isFinite(meters) && meters >= 0
     ? (meters / 1000) * ROAD_DETOUR_FACTOR * MINUTES_PER_ROAD_KM
     : null;
 

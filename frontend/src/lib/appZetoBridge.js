@@ -42,8 +42,17 @@ function installDispatcher() {
   window.onFlutterResponse = dispatchResponse;
 }
 
-/** Ask Flutter for something and wait for the reply of `responseType`. */
-function request(action, responseType, timeoutMs) {
+const ASK_AGAIN_MS = 1500;
+const lastAskedAt = new Map(); // response type -> time of the last native call
+
+/**
+ * Ask Flutter for something and wait for the reply of `responseType`.
+ * `askAgain`: an earlier call that is still unanswered may have been lost, so
+ * ask again instead of only waiting for it. Otherwise a login right after an
+ * unanswered call on the login screen never registered the phone for alerts.
+ * Only for calls without a visible effect (never for camera / file picker).
+ */
+function request(action, responseType, timeoutMs, { askAgain = false } = {}) {
   return new Promise((resolve) => {
     if (typeof window === "undefined" || !window.Flutter) {
       resolve(null);
@@ -67,7 +76,10 @@ function request(action, responseType, timeoutMs) {
     if (!alreadyAsked) pendingByType.set(responseType, new Set());
     pendingByType.get(responseType).add(done);
     // One native call serves every caller waiting for the same reply.
-    if (!alreadyAsked) {
+    const maybeLost =
+      askAgain && Date.now() - (lastAskedAt.get(responseType) || 0) > ASK_AGAIN_MS;
+    if (!alreadyAsked || maybeLost) {
+      lastAskedAt.set(responseType, Date.now());
       try {
         window.Flutter.postMessage(action);
       } catch (error) {
@@ -114,7 +126,8 @@ const appZetoBridge = {
    * Request FCM Token from Flutter and return it as a Promise
    * @returns {Promise<string|null>}
    */
-  getFcmToken: () => request("get_fcm_token", "fcm_token_response", 10000),
+  getFcmToken: () =>
+    request("get_fcm_token", "fcm_token_response", 10000, { askAgain: true }),
 
   /**
    * Request Location from Flutter and return it as a Promise
