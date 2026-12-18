@@ -40,6 +40,8 @@ const COARSE_ACCURACY_M = 1000;
 const COARSE_FALLBACK_AFTER_MS = 2 * 60 * 1000;
 // A reading whose own timestamp is older than this is a cached fix, not live.
 const STALE_FIX_MS = 30000;
+// Faster than this (m/s, about 5 km/h) the GPS direction of travel is reliable.
+const MOVING_SPEED = 1.4;
 
 function bearingBetween(a, b) {
   const lat1 = (a.lat * Math.PI) / 180;
@@ -63,7 +65,7 @@ function metersBetween(a, b) {
 /**
  * @param {(fix: {lat:number,lng:number,accuracy:number|null,heading:number|null,speed:number|null}) => void} [onFix]
  *        called for every accepted fix (used to post the location to the server)
- * @returns {{ rider: {lat,lng}|null, motion: {heading:number|null, speed:number|null},
+ * @returns {{ rider: {lat,lng}|null, motion: {heading:number|null, moving:boolean},
  *             status: 'ok'|'searching'|'denied' }}
  */
 export function useLiveRiderLocation(onFix) {
@@ -71,11 +73,11 @@ export function useLiveRiderLocation(onFix) {
     const c = getCachedDeliveryPartnerLocation();
     return {
       rider: c ? { lat: c.lat, lng: c.lng } : null,
-      motion: { heading: null, speed: null },
+      motion: { heading: null, moving: false },
     };
   });
   const [status, setStatus] = useState("ok");
-  const lastRef = useRef({ at: 0, pos: null, accuracy: null, goodAt: 0, heading: null });
+  const lastRef = useRef({ at: 0, pos: null, accuracy: null, goodAt: 0, heading: null, moving: false });
   const onFixRef = useRef(onFix);
   useEffect(() => {
     onFixRef.current = onFix;
@@ -131,13 +133,16 @@ export function useLiveRiderLocation(onFix) {
 
       const next = { lat, lng };
       const moved = last.pos ? metersBetween(last.pos, next) : Infinity;
+      // Really riding, or standing still with the GPS drifting a little? Some
+      // readings carry no speed: then judge by a clear change of position.
+      const moving = Number.isFinite(speed)
+        ? speed > MOVING_SPEED
+        : Boolean(last.pos) && moved >= Math.max(8, acc ?? 0);
       // Direction of travel: GPS heading while moving, else from the last fix.
-      let dir = Number.isFinite(heading) && Number.isFinite(speed) && speed > 1 ? heading : null;
-      if (dir == null && last.pos && moved >= 8) dir = bearingBetween(last.pos, next);
-      const motion = {
-        heading: dir ?? last.heading,
-        speed: Number.isFinite(speed) ? speed : null,
-      };
+      let dir = null;
+      if (moving && Number.isFinite(heading)) dir = heading;
+      else if (moving && last.pos && moved >= 3) dir = bearingBetween(last.pos, next);
+      const motion = { heading: dir ?? last.heading, moving };
 
       lastRef.current = {
         at,
@@ -145,12 +150,14 @@ export function useLiveRiderLocation(onFix) {
         accuracy: acc,
         goodAt: acc != null && acc <= POOR_ACCURACY_M ? Date.now() : last.goodAt,
         heading: motion.heading,
+        moving,
       };
       permissionDenied = false;
       setStatus("ok");
       saveDeliveryPartnerLocation(lat, lng, acc);
       // Skip re-rendering for sub-metre jitter while standing still.
       if (moved >= 1) setLive({ rider: next, motion });
+      else if (moving !== last.moving) setLive((prev) => ({ ...prev, motion }));
       onFixRef.current?.({
         lat,
         lng,
@@ -252,6 +259,11 @@ export function useLiveRiderLocation(onFix) {
       if (document.visibilityState === "hidden") return;
       const sinceFix = Date.now() - (lastRef.current.at || startedAt);
       if (sinceFix < STALL_MS) return;
+      if (lastRef.current.moving) {
+        // No news for a while: do not keep showing the rider as riding.
+        lastRef.current.moving = false;
+        setLive((prev) => ({ ...prev, motion: { ...prev.motion, moving: false } }));
+      }
       takeSavedFix();
       askOnce();
       if (permissionDenied || sinceFix > STALL_MS * 2) askNative();

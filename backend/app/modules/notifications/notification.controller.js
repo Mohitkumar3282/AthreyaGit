@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Notification from "./notification.model.js";
 import PushToken from "./token.model.js";
+import { loggedInTokenFilter } from "./token.session.js";
 import NotificationPreference from "./preference.model.js";
 import handleResponse from "../../utils/helper.js";
 import getPagination from "../../utils/pagination.js";
@@ -201,6 +202,7 @@ export const registerPushToken = async (req, res) => {
           platform,
           isActive: true,
           lastUsedAt: new Date(),
+          loginExpiresAt: req.user.exp ? new Date(req.user.exp * 1000) : null,
           invalidatedAt: null,
           invalidReason: "",
         },
@@ -246,9 +248,9 @@ export const removePushToken = async (req, res) => {
       return handleResponse(res, 401, "Unauthorized");
     }
 
-    // A given token is this phone's: remove it whoever it was last saved
-    // for, so a logged-out phone gets no more pushes.
-    const filter = token ? { token } : { userId, role };
+    // A given token is this phone's: remove it whichever account of this role
+    // it was last saved for, so a logged-out phone gets no more pushes.
+    const filter = token ? { token, role } : { userId, role };
     const result = await PushToken.deleteMany(filter);
 
     return handleResponse(res, 200, "Push token removed successfully", {
@@ -272,7 +274,12 @@ export const unregisterPushToken = async (req, res) => {
     if (!token || token.length > 4096) {
       return handleResponse(res, 400, "Push token is required");
     }
-    const doc = await PushToken.findOneAndDelete({ token }).lean();
+    // Only the login that ended: the same phone may by now be logged in to
+    // another part of the app (e.g. seller logged out, customer logged in).
+    const role = String(req.body?.role || "").trim().toLowerCase();
+    const doc = await PushToken.findOneAndDelete(
+      role ? { token, role } : { token },
+    ).lean();
 
     // A rider logged out of the last phone that gets pushes stops getting
     // new orders too (login switches them online; logout switches them off).
@@ -281,6 +288,7 @@ export const unregisterPushToken = async (req, res) => {
         userId: doc.userId,
         role: "delivery",
         isActive: true,
+        ...loggedInTokenFilter("delivery"),
       });
       if (!others) {
         await Delivery.updateOne({ _id: doc.userId }, { $set: { isOnline: false } });

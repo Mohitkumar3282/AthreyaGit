@@ -7,6 +7,7 @@ import {
   getNotificationQueueStats,
 } from "./notification.queue.js";
 import { sendFCM } from "./firebase.service.js";
+import { loggedInTokenFilter } from "./token.session.js";
 import {
   INVALID_FCM_TOKEN_CODES,
   NOTIFICATION_QUEUE_CONCURRENCY,
@@ -97,6 +98,7 @@ export async function deliverNotificationById(notificationId) {
     userId: notification.userId,
     role: notification.role,
     isActive: true,
+    ...loggedInTokenFilter(notification.role),
   })
     .sort({ lastUsedAt: -1 })
     .lean();

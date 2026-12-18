@@ -44,6 +44,11 @@ const tokenSchema = new mongoose.Schema(
       default: Date.now,
       index: true,
     },
+    // When the login that saved this token ends (see token.session.js).
+    loginExpiresAt: {
+      type: Date,
+      default: null,
+    },
     invalidatedAt: {
       type: Date,
       default: null,

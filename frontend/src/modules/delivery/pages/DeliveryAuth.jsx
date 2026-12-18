@@ -23,6 +23,7 @@ import deliveryRiding from "@/assets/Delivery Riding.json";
 import LogoNew from "@/assets/LogoNew.png";
 import { deliveryApi } from "../services/deliveryApi";
 import { useAuth } from "@core/context/AuthContext";
+import { useStopPushOnLoginScreen } from "@core/firebase/useStopPushOnLoginScreen";
 import { useSettings } from "@core/context/SettingsContext";
 import { toast } from "sonner";
 
@@ -38,6 +39,7 @@ const DeliveryAuth = () => {
   const appName = settings?.appName || "App";
   const logoUrl = settings?.logoUrl || "";
   const { login } = useAuth();
+  useStopPushOnLoginScreen("delivery");
 
   // mode: "login" | "signup"
   const [mode, setMode] = useState("login");

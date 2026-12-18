@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
-import { Crosshair, Loader2, LocateOff, MapPin, Maximize2, Navigation } from "lucide-react";
+import { Crosshair, Loader2, LocateOff, MapPin, Maximize2, Navigation, RotateCw } from "lucide-react";
 import customerPin from "@/assets/customer-pin.png";
 import { deliveryApi } from "../services/deliveryApi";
 import storePin from "@/assets/store-pin.png";
 import { getCachedDeliveryPartnerLocation } from "../utils/deliveryLastLocation";
 import { useLiveRiderLocation } from "../utils/useLiveRiderLocation";
+import { useCompassHeading } from "../utils/useCompassHeading";
 import { GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_SCRIPT_ID } from "@/core/services/googleMapsLoader";
-import { pickRiderHeading, useRiderMarkerIcon } from "@/shared/hooks/useRiderMarkerIcon";
+import { pickRiderFacing, useRiderMarkerIcon } from "@/shared/hooks/useRiderMarkerIcon";
 
 const ROUTE_REFRESH_THRESHOLD_M = 150;
 const ROUTE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
@@ -26,6 +27,8 @@ const NAV_ZOOM = 17;
 const MARKER_GLIDE_MAX_MS = 1200;
 // Jumps longer than this are not animated (e.g. first real fix after a cached one).
 const MARKER_TELEPORT_M = 400;
+// One tap on "Turn" turns the scooter this much.
+const TURN_STEP_DEG = 45;
 
 // Container style will be 100% to fill parent
 const containerStyle = {
@@ -393,17 +396,25 @@ const DeliveryTrackingMapComponent = ({
     return destinationTitle ? { ...info, title: destinationTitle } : info;
   }, [order, phase, destinationTitle]);
 
-  // Point the scooter along the blue route ahead (it used to always face north).
+  // Point the scooter where the rider really faces (see pickRiderFacing).
+  const compassHeading = useCompassHeading();
+  // Direction set by the rider with the "Turn" button, until they ride off.
+  const [manualHeading, setManualHeading] = useState(null);
+  useEffect(() => {
+    if (gpsMotion.moving) setManualHeading(null);
+  }, [gpsMotion.moving]);
   const riderHeading = useMemo(
     () =>
-      pickRiderHeading({
+      pickRiderFacing({
+        moving: gpsMotion.moving,
+        travelHeading: gpsMotion.heading,
+        manualHeading,
+        compassHeading,
         path: decodedPath,
         rider,
         destination: dest,
-        gpsHeading: gpsMotion.heading,
-        gpsSpeed: gpsMotion.speed ?? (gpsMotion.heading != null ? 2 : null),
       }),
-    [decodedPath, rider, dest, gpsMotion.heading, gpsMotion.speed],
+    [decodedPath, rider, dest, gpsMotion.heading, gpsMotion.moving, manualHeading, compassHeading],
   );
   const riderMarkerIcon = useRiderMarkerIcon(isLoaded, riderHeading);
 
@@ -839,6 +850,28 @@ const DeliveryTrackingMapComponent = ({
           </button>
         )}
       </div>
+      {/* Standing still: the rider can turn the scooter by hand. While riding
+          it follows the real direction of travel. */}
+      {isNavigate && rider && !gpsMotion.moving && (
+        <div className="absolute bottom-24 left-2 flex flex-col items-start gap-2">
+          {manualHeading != null && (
+            <button
+              type="button"
+              onClick={() => setManualHeading(null)}
+              className="rounded-full border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-lg"
+            >
+              Auto
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setManualHeading(((riderHeading ?? 0) + TURN_STEP_DEG) % 360)}
+            className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-lg"
+          >
+            <RotateCw className="h-4 w-4" /> Turn
+          </button>
+        </div>
+      )}
       {gpsStatus !== "ok" && (
         <div className="absolute bottom-2 left-2 right-28 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs font-semibold text-amber-900 shadow-sm">
           <LocateOff className="h-4 w-4 shrink-0" />

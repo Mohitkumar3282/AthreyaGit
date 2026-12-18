@@ -6,6 +6,15 @@ import { rawGet, rawSet, rawRemove, KEY_PREFIXES } from "@core/utils/storage";
 
 let foregroundListenerStarted = false;
 let foregroundUnsubscribe = null;
+// Saving and removing this phone's token run one after the other. Otherwise a
+// slow removal from the login screen could delete the token of the login that
+// followed it, or a slow save could bring the token back after logout.
+let tokenWork = Promise.resolve();
+function inOrder(task) {
+  const run = tokenWork.then(task);
+  tokenWork = run.catch(() => {});
+  return run;
+}
 const GESTURE_EVENTS = ["pointerdown", "touchstart", "click", "keydown"];
 const gestureHandlers = new Map();
 
@@ -203,14 +212,15 @@ export async function ensureFcmTokenRegistered({
     }
   }
 
-  await axiosInstance.post("/push/register", {
-    token,
-    platform,
-    device: device || navigator.userAgent,
+  return inOrder(async () => {
+    await axiosInstance.post(
+      "/push/register",
+      { token, platform, device: device || navigator.userAgent },
+      { timeout: 15000 },
+    );
+    persistStoredFcmToken(role, token);
+    return token;
   });
-
-  persistStoredFcmToken(role, token);
-  return token;
 }
 
 export function scheduleFcmRegistrationOnUserGesture({
@@ -299,8 +309,15 @@ async function currentDeviceFcmToken(role) {
 export async function removeStoredFcmToken({
   role = "customer",
   token = "",
+  onlyIf = () => true,
 } = {}) {
   const candidateToken = String(token || "").trim() || (await currentDeviceFcmToken(role));
+  return inOrder(() => removeTokenNow({ role, candidateToken, onlyIf }));
+}
+
+async function removeTokenNow({ role, candidateToken, onlyIf }) {
+  // Logged in again while waiting: keep the token.
+  if (!onlyIf()) return false;
   if (!candidateToken) {
     clearStoredFcmToken(role);
     return false;
@@ -310,7 +327,7 @@ export async function removeStoredFcmToken({
     // Works even when the login has already expired.
     await axiosInstance.post(
       "/push/unregister",
-      { token: candidateToken },
+      { token: candidateToken, role },
       { timeout: 8000 },
     );
   } catch (error) {

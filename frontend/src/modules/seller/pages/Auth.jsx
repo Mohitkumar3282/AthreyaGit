@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@core/context/AuthContext";
+import { useStopPushOnLoginScreen } from "@core/firebase/useStopPushOnLoginScreen";
 import { useSettings } from "@core/context/SettingsContext";
 import { UserRole } from "@core/constants/roles";
 import {
@@ -55,6 +56,7 @@ const Auth = () => {
   const [signupStep, setSignupStep] = useState(1);
   const [isMapOpen, setIsMapOpen] = useState(false);
   const { login, authData } = useAuth();
+  useStopPushOnLoginScreen("seller");
   const { settings } = useSettings();
   const navigate = useNavigate();
 

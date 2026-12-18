@@ -5,9 +5,9 @@ let riderUpdates = [];
 
 jest.unstable_mockModule("../app/modules/notifications/token.model.js", () => ({
   default: {
-    findOneAndDelete: ({ token }) => ({
+    findOneAndDelete: ({ token, role }) => ({
       lean: async () => {
-        const i = tokens.findIndex((t) => t.token === token);
+        const i = tokens.findIndex((t) => t.token === token && (!role || t.role === role));
         return i >= 0 ? tokens.splice(i, 1)[0] : null;
       },
     }),
@@ -69,5 +69,11 @@ test("a rider still logged in on another phone stays online", async () => {
 test("no token: nothing removed", async () => {
   tokens = [tk("x", "s1", "seller")];
   expect((await call({})).statusCode).toBe(400);
+  expect(tokens).toHaveLength(1);
+});
+
+test("seller logout keeps the token when that phone is now logged in as a customer", async () => {
+  tokens = [tk("phone", "c1", "customer")];
+  await call({ token: "phone", role: "seller" });
   expect(tokens).toHaveLength(1);
 });

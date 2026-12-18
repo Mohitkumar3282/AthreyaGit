@@ -85,6 +85,23 @@ export function pickRiderHeading({ path, rider, destination, gpsHeading, gpsSpee
   return bearingDegrees(rider, destination);
 }
 
+/**
+ * Direction for the rider's own map: where they really face, not where the
+ * route goes (the scooter used to follow the blue line even when the rider
+ * stood or rode the other way).
+ *  1. riding: the GPS direction of travel
+ *  2. the direction the rider set by hand
+ *  3. standing: the phone's compass
+ *  4. no compass: the last direction of travel, then the route ahead
+ */
+export function pickRiderFacing({ moving, travelHeading, manualHeading, compassHeading, path, rider, destination }) {
+  if (moving && Number.isFinite(travelHeading)) return travelHeading;
+  if (Number.isFinite(manualHeading)) return manualHeading;
+  if (Number.isFinite(compassHeading)) return compassHeading;
+  if (Number.isFinite(travelHeading)) return travelHeading;
+  return pickRiderHeading({ path, rider, destination });
+}
+
 let sourceImagePromise = null;
 function loadSourceImage() {
   if (!sourceImagePromise) {
