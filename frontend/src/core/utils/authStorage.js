@@ -1,5 +1,35 @@
 import { isTokenExpired } from "./token";
-import { rawGet, rawRemove } from "./storage";
+import { rawGet, rawRemove, rawSet } from "./storage";
+
+// Last resort when the browser refuses to save anything: lasts until reload.
+const memoryTokens = new Map();
+
+/**
+ * Save a login. Normally in localStorage; if that is full or blocked, in
+ * sessionStorage, else in memory. A login that silently was not saved was
+ * accepted by the server and then refused on the very next request.
+ */
+export function saveAuthToken(storageKey, token) {
+  removeAuthToken(storageKey);
+  if (rawSet(storageKey, token)) return;
+  console.warn("[auth] Browser storage is full or blocked; login kept for this tab only");
+  if (!rawSet(storageKey, token, { storage: "session" })) memoryTokens.set(storageKey, token);
+}
+
+export function removeAuthToken(storageKey) {
+  rawRemove(storageKey);
+  rawRemove(storageKey, { storage: "session" });
+  memoryTokens.delete(storageKey);
+}
+
+function readAuthToken(storageKey) {
+  return (
+    rawGet(storageKey) ||
+    rawGet(storageKey, { storage: "session" }) ||
+    memoryTokens.get(storageKey) ||
+    null
+  );
+}
 
 function extractTokenCandidate(rawValue) {
   if (rawValue == null) return null;
@@ -43,10 +73,10 @@ export function normalizeStoredToken(rawValue) {
 }
 
 export function getStoredAuthToken(storageKey, { allowExpired = false } = {}) {
-  const normalized = normalizeStoredToken(rawGet(storageKey));
+  const normalized = normalizeStoredToken(readAuthToken(storageKey));
   if (!normalized) return null;
   if (!allowExpired && isTokenExpired(normalized)) {
-    rawRemove(storageKey);
+    removeAuthToken(storageKey);
     return null;
   }
   return normalized;

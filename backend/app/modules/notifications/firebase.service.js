@@ -65,6 +65,8 @@ const ORDER_ALERT_EVENTS = new Set([
   "NEW_ORDER",
   "NEW_DELIVERY_BROADCAST",
   "SELLER_ACCEPTANCE_REQUIRED",
+  // "Test Notification" button: must behave exactly like a real order alert.
+  "TEST_PUSH",
 ]);
 
 /**

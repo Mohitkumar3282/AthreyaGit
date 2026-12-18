@@ -53,6 +53,9 @@ export const KEY_PREFIXES = Object.freeze({
     SUPPORT_UNREAD: 'supportUnread:',
 });
 
+/** Saved translations, one key per text. Safe to delete: fetched again when needed. */
+export const TRANSLATION_CACHE_PREFIX = 'athreya_tr_';
+
 /** Convenience map: every literal key the app may persist. */
 export const ALL_KNOWN_KEYS = Object.freeze(Object.values(STORAGE_KEYS));
 

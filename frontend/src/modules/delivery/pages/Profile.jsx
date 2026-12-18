@@ -26,6 +26,7 @@ import { useSettings } from "@core/context/SettingsContext";
 import axiosInstance from '@core/api/axios';
 import { useEffect } from 'react';
 import { deliveryApi } from "../services/deliveryApi";
+import TestNotificationButton from "../components/TestNotificationButton";
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -221,6 +222,7 @@ const Profile = () => {
         variants={containerVariants}
         initial="hidden"
         animate="visible">
+        <TestNotificationButton />
         {menuItems.map((item, index) => (
           <motion.button
             key={index}

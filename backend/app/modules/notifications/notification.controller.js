@@ -20,6 +20,7 @@ import {
 import { notify } from "./notification.service.js";
 import { NOTIFICATION_EVENTS } from "./notification.constants.js";
 import { deliverNotificationById } from "./notification.worker.js";
+import { getFrontendBaseUrl } from "./notification.builder.js";
 import {
   emitToAdmin,
   emitToSeller,
@@ -454,12 +455,78 @@ export const updateNotificationPreferences = async (req, res) => {
   }
 };
 
+const TEST_PUSH_MAX_DELAY_SECONDS = 30;
+
+/**
+ * Test alert to the phones of the rider / seller who asked for it, sent the
+ * same way as a real order alert. `delaySeconds` gives them time to leave the
+ * app: phones do not show a notification while the app is on screen.
+ */
+async function sendStaffTestPush(req, res, { userId, role }) {
+  const phones = await PushToken.countDocuments({
+    userId,
+    role,
+    isActive: true,
+    ...loggedInTokenFilter(role),
+  });
+  if (!phones) {
+    return handleResponse(
+      res,
+      409,
+      "This phone is not saved for notifications. Log out, log in again and retry.",
+    );
+  }
+
+  const delaySeconds = Math.min(
+    Math.max(Number(req.body?.delaySeconds) || 0, 0),
+    TEST_PUSH_MAX_DELAY_SECONDS,
+  );
+  const orderId = `TEST-${Date.now()}`;
+  const body = "Notifications are working on this phone.";
+  const notification = await Notification.create({
+    userId,
+    role,
+    recipient: userId,
+    recipientModel: ROLE_TO_RECIPIENT_MODEL[role],
+    type: "system",
+    title: "Test Notification",
+    body,
+    message: body,
+    isRead: true,
+    dedupeKey: `${orderId}:${role}:${userId}`,
+    data: {
+      orderId,
+      eventType: "TEST_PUSH",
+      source: "manual_test",
+      link: `${getFrontendBaseUrl()}/${role === NOTIFICATION_ROLES.SELLER ? "seller" : "delivery"}/profile`,
+    },
+  });
+
+  // The result is saved on the notification; the app reads it from test-status.
+  setTimeout(() => {
+    deliverNotificationById(notification._id).catch((error) =>
+      console.warn("[testPush]", error.message),
+    );
+  }, delaySeconds * 1000);
+
+  return handleResponse(res, 200, "Test push notification triggered", {
+    orderId,
+    notificationId: notification._id,
+    phones,
+    delaySeconds,
+  });
+}
+
 export const testPushNotification = async (req, res) => {
   try {
     const userId = req?.user?.id;
     const role = resolveRole(req);
     if (!userId || !role) {
       return handleResponse(res, 401, "Unauthorized");
+    }
+
+    if (needsLogin(role)) {
+      return await sendStaffTestPush(req, res, { userId, role });
     }
 
     const orderId = `TEST-${Date.now()}`;
@@ -499,7 +566,7 @@ export const getTestPushNotificationStatus = async (req, res) => {
     const notification = await Notification.findOne({
       $or: [{ userId }, { recipient: userId }],
       role,
-      type: NOTIFICATION_EVENTS.ORDER_PLACED,
+      type: { $in: [NOTIFICATION_EVENTS.ORDER_PLACED, "system"] },
       "data.orderId": orderId,
       "data.source": "manual_test",
     })

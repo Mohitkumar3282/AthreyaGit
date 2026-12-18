@@ -17,7 +17,12 @@
  * Callers should import keys from that module instead of hard-coding strings.
  */
 
-import { STORAGE_KEYS, KEY_PREFIXES, ALL_KNOWN_KEYS } from './storageKeys';
+import {
+    STORAGE_KEYS,
+    KEY_PREFIXES,
+    ALL_KNOWN_KEYS,
+    TRANSLATION_CACHE_PREFIX,
+} from './storageKeys';
 
 const STORAGE_NAMESPACE = 'Athreya Delivery';
 /**
@@ -67,12 +72,20 @@ export function rawSet(key, value, { storage = 'local' } = {}) {
         return true;
     } catch (error) {
         if (error && error.name === 'QuotaExceededError') {
-            try {
-                evictExpiredEntries(storage);
-                store.setItem(key, value);
-                return true;
-            } catch {
-                /* give up silently — degraded mode, not fatal */
+            // Make room, cheapest loss first: expired entries, then the saved
+            // translations (they have no size limit and can fill the storage).
+            const makeRoom = [
+                () => evictExpiredEntries(storage),
+                () => clearByPrefix(TRANSLATION_CACHE_PREFIX, { storage }),
+            ];
+            for (const free of makeRoom) {
+                try {
+                    free();
+                    store.setItem(key, value);
+                    return true;
+                } catch {
+                    /* still full: try the next step, else degraded mode */
+                }
             }
         }
         return false;
@@ -227,7 +240,9 @@ export function evictExpiredEntries(storage = 'both') {
  */
 export function ensureStorageSchema() {
     if (!isBrowser()) return;
-    const stored = Number(rawGet(SCHEMA_KEY) || 0);
+    const stored = Number(
+        rawGet(SCHEMA_KEY) || rawGet(SCHEMA_KEY, { storage: 'session' }) || 0,
+    );
     if (stored === STORAGE_SCHEMA_VERSION) return;
 
     for (const key of ALL_KNOWN_KEYS) {
@@ -239,7 +254,10 @@ export function ensureStorageSchema() {
         clearByPrefix(prefix, { storage: 'session' });
     }
 
-    rawSet(SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
+    // Storage full: remember it for this tab at least. Otherwise every page
+    // load wiped the login again.
+    const version = String(STORAGE_SCHEMA_VERSION);
+    if (!rawSet(SCHEMA_KEY, version)) rawSet(SCHEMA_KEY, version, { storage: 'session' });
 }
 
 /**

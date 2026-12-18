@@ -1,7 +1,8 @@
 import { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import axiosInstance from '@core/api/axios';
+import axiosInstance, { LOGIN_REJECTED_EVENT } from '@core/api/axios';
+import { toast } from 'sonner';
 import { getWithDedupe } from '@core/api/dedupe';
-import { getStoredAuthToken } from '@core/utils/authStorage';
+import { getStoredAuthToken, removeAuthToken, saveAuthToken } from '@core/utils/authStorage';
 import {
     getActiveRole,
     subscribeActiveRole,
@@ -210,7 +211,8 @@ export const AuthProvider = ({ children }) => {
                             if (!stale) fetchProfile(attempt + 1);
                         }, [2000, 5000, 15000][attempt]);
                     }
-                    // Preserve stored tokens on request failures; only manual logout clears auth storage.
+                    // Keep the stored login on request failures. Only logout clears it,
+                    // or a rider login the server rejects (see checkLogin below).
                     setUser(null);
                 } finally {
                     if (!stale) {
@@ -232,6 +234,41 @@ export const AuthProvider = ({ children }) => {
         };
     }, [token, currentRole]);
 
+    // The server no longer accepts this rider's login (expired, or saved by
+    // another server). Without this the rider stayed on a dashboard where every
+    // request failed, could not go online and got no orders or explanation.
+    useEffect(() => {
+        if (currentRole !== 'delivery' || !token) return undefined;
+        const storageKey = ROLE_STORAGE_KEYS.delivery;
+        let stopped = false;
+        let checking = false;
+        const checkLogin = async () => {
+            if (checking) return;
+            checking = true;
+            try {
+                // One failed request may have used an older login: ask again
+                // with this one before ending it.
+                await axiosInstance.get('/delivery/profile');
+            } catch (error) {
+                const saved = getStoredAuthToken(storageKey);
+                const isThisLogin = !saved || saved === token;
+                if (!stopped && error?.response?.status === 401 && isThisLogin) {
+                    removeAuthToken(storageKey);
+                    setUser(null);
+                    setAuthData((prev) => ({ ...prev, delivery: null }));
+                    toast.error('Your login has expired. Please log in again.', { id: 'login-expired' });
+                }
+            } finally {
+                checking = false;
+            }
+        };
+        window.addEventListener(LOGIN_REJECTED_EVENT, checkLogin);
+        return () => {
+            stopped = true;
+            window.removeEventListener(LOGIN_REJECTED_EVENT, checkLogin);
+        };
+    }, [token, currentRole]);
+
     const login = (userData) => {
         const role = userData.role?.toLowerCase() || 'customer';
         const storageKey = ROLE_STORAGE_KEYS[role];
@@ -239,7 +276,7 @@ export const AuthProvider = ({ children }) => {
         if (storageKey && userData.token) {
             // Persist only the raw JWT string; everything else lives in memory
             // until the next profile fetch.
-            rawSet(storageKey, userData.token);
+            saveAuthToken(storageKey, userData.token);
 
             // Guard against state leaking from a previous account on the same
             // browser (e.g. abandoned guest cart, leftover recent searches).
@@ -278,7 +315,7 @@ export const AuthProvider = ({ children }) => {
         await goOffline;
 
         if (storageKey) {
-            rawRemove(storageKey);
+            removeAuthToken(storageKey);
         }
 
         // Remove the legacy shared token only when it belongs to the current role session.

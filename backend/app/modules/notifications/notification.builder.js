@@ -45,7 +45,7 @@ function isLocalAddress(url) {
  * the live site is used: otherwise tapping an alert opened a dead page instead
  * of the order's Accept / Reject pop-up.
  */
-function getFrontendBaseUrl() {
+export function getFrontendBaseUrl() {
   const usable = [process.env.FRONTEND_URL, process.env.WEB_APP_URL]
     .map((url) => String(url || "").trim().replace(/\/+$/, ""))
     .find((url) => url && !isLocalAddress(url));

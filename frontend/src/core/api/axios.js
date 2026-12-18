@@ -39,6 +39,10 @@ function tokenForRequestUrl(url) {
     return null;
 }
 
+// Fired when the server rejects a login (401); AuthContext checks it and, if
+// the login is really dead, ends it.
+export const LOGIN_REJECTED_EVENT = 'auth:login-rejected';
+
 const axiosInstance = axios.create({
     baseURL: resolveApiBaseUrl(),
 });
@@ -110,6 +114,7 @@ axiosInstance.interceptors.response.use(
         const originalRequest = error.config;
         if (error.response?.status === 401 && !originalRequest._retry) {
             originalRequest._retry = true;
+            window.dispatchEvent(new Event(LOGIN_REJECTED_EVENT));
             const hasStoredRoleToken = ROLE_STORAGE_KEYS.some((key) => Boolean(rawGet(key)));
             if (hasStoredRoleToken) {
                 console.warn(

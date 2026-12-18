@@ -114,6 +114,11 @@ export const deliveryApi = {
   acceptCancellationTask: (cancellationRequestId) => axiosInstance.post(`/delivery-boy/cancellation-tasks/${cancellationRequestId}/accept`),
   declineCancellationTask: (cancellationRequestId, data) => axiosInstance.post(`/delivery-boy/cancellation-tasks/${cancellationRequestId}/decline`, data),
  
+  // Push notification test (profile page)
+  sendTestPush: (delaySeconds) => axiosInstance.post("/push/test", { delaySeconds }),
+  getTestPushStatus: (orderId) =>
+    axiosInstance.get(`/push/test-status/${encodeURIComponent(String(orderId))}`),
+
   // Shop Bill Upload
   uploadBillImage: (orderId, billImage) =>
     axiosInstance.post(`/orders/workflow/${orderId}/bill/upload`, { billImage }),

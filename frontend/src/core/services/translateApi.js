@@ -1,11 +1,11 @@
 import axiosInstance from "@core/api/axios";
+import { TRANSLATION_CACHE_PREFIX as LS_KEY_PREFIX } from "@core/utils/storageKeys";
 
 // Client for POST /translate/batch (backend wraps google-translate-api-x).
 // Coalesces same-tick translateText() calls into one HTTP request per
 // language, and caches results in-memory + localStorage so a string is
 // only ever translated once per browser.
 
-const LS_KEY_PREFIX = "athreya_tr_";
 const memCache = new Map();
 let pendingQueue = new Map(); // lang -> Map(text -> resolve[])
 let flushTimer = null;
