@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { deliveryApi } from "../services/deliveryApi";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Package, MapPin, CheckCircle, XCircle, ArrowRight, Loader2, Clock } from "lucide-react";
@@ -9,7 +9,11 @@ import Button from "@/shared/components/ui/Button";
 
 const ReturnTasks = () => {
     const navigate = useNavigate();
-    const [taskType, setTaskType] = useState("return"); // "return" | "cancellation"
+    const [searchParams] = useSearchParams();
+    // "return" | "cancellation" (phone alerts open the right tab)
+    const [taskType, setTaskType] = useState(
+        searchParams.get("type") === "cancellation" ? "cancellation" : "return"
+    );
     const [tasks, setTasks] = useState([]);
     const [loading, setLoading] = useState(true);
     const [clockTick, setClockTick] = useState(Date.now());

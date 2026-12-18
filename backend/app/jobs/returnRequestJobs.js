@@ -4,6 +4,8 @@ import DeliveryBoy from "../models/deliveryBoy.js";
 import Notification from "../models/notification.js";
 import logger from "../services/logger.js";
 import { emitToSeller } from "../services/orderSocketEmitter.js";
+import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
+import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 
 // Job 1: delivery_boy_acceptance_timeout
 // Runs every minute (60,000ms)
@@ -38,6 +40,18 @@ export const runDeliveryBoyAcceptanceTimeout = async () => {
           note: "Auto-declined assignment due to 5-minute acceptance timeout"
         });
         await req.save();
+
+        // Tell the rider too, so they don't set off for a task they lost.
+        if (boyId) {
+          const order = await Order.findById(req.order_id).select("orderId").lean();
+          emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED, {
+            kind: "return",
+            reason: "timeout",
+            deliveryId: boyId,
+            orderId: order?.orderId,
+            assignedAt: req.pickup_scheduled_at,
+          });
+        }
 
         // Notify seller
         emitToSeller(req.seller_id.toString(), {

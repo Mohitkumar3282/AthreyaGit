@@ -413,6 +413,14 @@ export const assignDeliveryBoy = async (req, res) => {
       payload: { cancellationRequestId: cancellationRequest.id, status: cancellationRequest.status }
     });
 
+    const order = await Order.findById(cancellationRequest.order_id).select("orderId").lean();
+    emitNotificationEvent(NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED, {
+      deliveryId: deliveryBoy._id,
+      orderId: order?.orderId,
+      taskId: cancellationRequest.id,
+      assignedAt: cancellationRequest.pickup_scheduled_at,
+    });
+
     emitToCustomer(cancellationRequest.customer_id.toString(), {
       event: "cancellation:pickup:scheduled",
       payload: { cancellationRequestId: cancellationRequest.id, deliveryBoyName: deliveryBoy.name }
@@ -481,6 +489,22 @@ export const reassignDeliveryBoy = async (req, res) => {
       event: "cancellation:task:assigned",
       payload: { cancellationRequestId: cancellationRequest.id }
     });
+
+    const order = await Order.findById(cancellationRequest.order_id).select("orderId").lean();
+    emitNotificationEvent(NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED, {
+      deliveryId: newBoy._id,
+      orderId: order?.orderId,
+      taskId: cancellationRequest.id,
+      assignedAt: cancellationRequest.pickup_scheduled_at,
+    });
+    if (previousBoyId && String(previousBoyId) !== String(newBoy._id)) {
+      emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED, {
+        kind: "cancellation",
+        deliveryId: previousBoyId,
+        orderId: order?.orderId,
+        assignedAt: cancellationRequest.pickup_scheduled_at,
+      });
+    }
 
     emitToCustomer(cancellationRequest.customer_id.toString(), {
       event: "cancellation:pickup:scheduled",

@@ -570,9 +570,11 @@ export const assignDeliveryBoy = async (req, res) => {
 
     emitNotificationEvent(NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED, {
       deliveryId: deliveryBoy._id,
-      orderId: returnRequest.order_id,
+      orderId: order?.orderId,
+      taskId: returnRequest.id,
+      assignedAt: returnRequest.pickup_scheduled_at,
       customerId: returnRequest.customer_id,
-      data: { commission: 15 } // Mock commission
+      data: { commission: Number(order?.returnDeliveryCommission) || undefined }
     });
 
     return handleResponse(res, 200, "Delivery boy assigned successfully", returnRequest);
@@ -657,10 +659,21 @@ export const reassignDeliveryBoy = async (req, res) => {
 
     emitNotificationEvent(NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED, {
       deliveryId: newBoy._id,
-      orderId: returnRequest.order_id,
+      orderId: order?.orderId,
+      taskId: returnRequest.id,
+      assignedAt: returnRequest.pickup_scheduled_at,
       customerId: returnRequest.customer_id,
-      data: { commission: 15 } // Mock commission
+      data: { commission: Number(order?.returnDeliveryCommission) || undefined }
     });
+
+    if (previousBoyId && String(previousBoyId) !== String(newBoy._id)) {
+      emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED, {
+        kind: "return",
+        deliveryId: previousBoyId,
+        orderId: order?.orderId,
+        assignedAt: returnRequest.pickup_scheduled_at,
+      });
+    }
 
     return handleResponse(res, 200, "Delivery boy reassigned successfully", returnRequest);
   } catch (error) {

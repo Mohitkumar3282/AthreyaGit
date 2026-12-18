@@ -1162,6 +1162,8 @@ export async function riderCancelAssignmentAtomic(deliveryId, orderId, reason) {
         workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
         status: legacyStatusFromWorkflow(WORKFLOW_STATUS.DELIVERY_SEARCH),
         deliveryBoy: null,
+        // Mirror field: if left set, the next save() puts this rider back.
+        deliveryPartner: null,
         deliverySearchExpiresAt: new Date(now.getTime() + deliveryMs),
         deliverySearchMeta: {
           radiusMeters: INITIAL_DELIVERY_RADIUS_M(),
@@ -1326,11 +1328,9 @@ export async function markArrivedAtStoreAtomic(deliveryId, orderId, lat, lng) {
     sellerId: updated.seller,
     deliveryId: updated.deliveryBoy,
   });
-  emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_READY, {
-    orderId: updated.orderId,
-    deliveryId: updated.deliveryBoy,
-    sellerId: updated.seller,
-  });
+  // No "Order Ready" alert here: the rider only tapped "Arrived". It is sent
+  // when the shop marks the order packed (sending it now would also block
+  // that real alert as a duplicate).
   return updated;
 }
 

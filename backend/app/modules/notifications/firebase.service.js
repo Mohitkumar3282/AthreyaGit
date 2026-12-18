@@ -64,6 +64,10 @@ const ORDER_ALERT_TTL_SECONDS = 10 * 60;
 const ORDER_ALERT_EVENTS = new Set([
   "NEW_ORDER",
   "NEW_DELIVERY_BROADCAST",
+  // Return / cancelled-order pickups also wait for the rider to accept.
+  "NEW_RETURN_BROADCAST",
+  "RETURN_PICKUP_ASSIGNED",
+  "CANCELLATION_PICKUP_ASSIGNED",
   "SELLER_ACCEPTANCE_REQUIRED",
   // "Test Notification" button: must behave exactly like a real order alert.
   "TEST_PUSH",

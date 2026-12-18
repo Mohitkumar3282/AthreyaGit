@@ -462,6 +462,8 @@ export async function emitReturnBroadcastForCustomer(customerLocation, payload) 
   emitNotificationEvent(NOTIFICATION_EVENTS.NEW_RETURN_BROADCAST, {
     orderId: payload.orderId,
     deliveryIds: ids,
+    // Each search attempt alerts again, like delivery requests.
+    searchDeadline: payload.deliverySearchExpiresAt,
   });
 
   // DB Sync for in-app notification list

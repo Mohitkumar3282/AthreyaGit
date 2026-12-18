@@ -90,6 +90,58 @@ function buildSellerInventoryLink(productId) {
     : `${baseUrl}/seller/inventory`;
 }
 
+const rupees = (amount) =>
+  `₹${Math.abs(Number(amount) || 0).toLocaleString("en-IN")}`;
+
+/** Wording of the rider's money alerts (cash deposit, payment, withdrawal). */
+function riderPaymentText(payload = {}) {
+  const amount = rupees(payload.amount);
+  const reason = String(payload.reason || "").trim();
+  if (payload.kind === "cash") {
+    return {
+      title: "Cash Settled",
+      body: `Admin has collected ${amount} cash from you. Your balance is updated.`,
+    };
+  }
+  if (payload.kind === "withdrawal") {
+    const status = String(payload.status || "").toLowerCase();
+    if (status === "settled") {
+      return { title: "Withdrawal Paid", body: `Your withdrawal of ${amount} has been paid.` };
+    }
+    if (status === "failed") {
+      return {
+        title: "Withdrawal Rejected",
+        body: `Your withdrawal of ${amount} was not approved.${reason ? ` ${reason}` : ""}`,
+      };
+    }
+    return { title: "Withdrawal Processing", body: `Your withdrawal of ${amount} is being processed.` };
+  }
+  return { title: "Payment Settled", body: `Your payment of ${amount} has been settled.` };
+}
+
+/** The page of the rider app where this alert's action is. */
+function buildRiderLink(eventType, payload, orderId) {
+  const app = `${getFrontendBaseUrl()}/delivery`;
+  switch (eventType) {
+    // Not accepted yet: the dashboard shows the Accept / Reject pop-up.
+    case NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST:
+      return orderId ? `${app}/dashboard?offer=${encodeURIComponent(orderId)}` : `${app}/dashboard`;
+    case NOTIFICATION_EVENTS.NEW_RETURN_BROADCAST:
+      return orderId
+        ? `${app}/dashboard?offer=${encodeURIComponent(orderId)}&kind=return`
+        : `${app}/dashboard`;
+    // Tasks a shop gave to one rider are accepted on the tasks page.
+    case NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED:
+      return payload.taskId ? `${app}/return-tasks` : buildOrderLink(orderId, NOTIFICATION_ROLES.DELIVERY);
+    case NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED:
+      return `${app}/return-tasks?type=cancellation`;
+    case NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED:
+      return `${app}/dashboard`;
+    default:
+      return buildOrderLink(orderId, NOTIFICATION_ROLES.DELIVERY);
+  }
+}
+
 function eventDefinition(eventType) {
   switch (eventType) {
     case NOTIFICATION_EVENTS.ORDER_PLACED:
@@ -299,6 +351,38 @@ function eventDefinition(eventType) {
               ? " Commission: ₹" + payload.data.commission + "."
               : ""
           } Check app for details.`,
+      };
+    case NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED:
+      return {
+        role: NOTIFICATION_ROLES.DELIVERY,
+        recipientIds: (payload) => normalizeIdList(payload.deliveryId),
+        title: () => "Cancelled Order Pickup Assigned",
+        body: (payload) =>
+          `Collect the cancelled order${payload.orderId ? ` #${payload.orderId}` : ""} from the customer and return it to the shop. Open the app to accept.`,
+      };
+    case NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED:
+      return {
+        role: NOTIFICATION_ROLES.DELIVERY,
+        recipientIds: (payload) => normalizeIdList(payload.deliveryId),
+        title: (payload) =>
+          payload.kind === "return"
+            ? "Return Pickup Removed"
+            : payload.kind === "cancellation"
+              ? "Cancelled Order Pickup Removed"
+              : "Order Removed",
+        body: (payload) => {
+          const order = payload.orderId ? `Order #${payload.orderId}` : "This task";
+          return payload.reason === "timeout"
+            ? `${order} was taken back because it was not accepted in time.`
+            : `${order} was given to another delivery partner. You don't need to go.`;
+        },
+      };
+    case NOTIFICATION_EVENTS.DELIVERY_PAYMENT_UPDATED:
+      return {
+        role: NOTIFICATION_ROLES.DELIVERY,
+        recipientIds: (payload) => normalizeIdList(payload.deliveryId),
+        title: (payload) => riderPaymentText(payload).title,
+        body: (payload) => riderPaymentText(payload).body,
       };
     case NOTIFICATION_EVENTS.RETURN_PICKUP_OTP:
       return {
@@ -583,6 +667,18 @@ function eventData(eventType, payload = {}, role) {
     };
   }
 
+  if (eventType === NOTIFICATION_EVENTS.DELIVERY_PAYMENT_UPDATED) {
+    const page =
+      payload.kind === "cash" ? "cod-cash" : payload.kind === "withdrawal" ? "profile/withdrawals" : "earnings";
+    return {
+      eventType,
+      transactionId: String(payload.transactionId || "").trim() || undefined,
+      status: payload.status,
+      link: `${getFrontendBaseUrl()}/delivery/${page}`,
+      ...(payload.data || {}),
+    };
+  }
+
   const orderId = String(payload.orderId || "").trim() || undefined;
   const checkoutGroupId = String(payload.checkoutGroupId || "").trim() || undefined;
   const isSellerReturn = role === NOTIFICATION_ROLES.SELLER && [
@@ -597,11 +693,9 @@ function eventData(eventType, payload = {}, role) {
     checkoutGroupId,
     link: isSellerReturn
       ? `${getFrontendBaseUrl()}/seller/returns`
-      : eventType === NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST && orderId
-        // A request the rider has not accepted yet: open the dashboard, which
-        // shows this order's Accept / Reject pop-up (not its details page).
-        ? `${getFrontendBaseUrl()}/delivery/dashboard?offer=${encodeURIComponent(orderId)}`
-        // Same for the shop: open this order's Accept / Decline pop-up.
+      : role === NOTIFICATION_ROLES.DELIVERY
+        ? buildRiderLink(eventType, payload, orderId)
+        // New order for the shop: open its Accept / Decline pop-up.
         : eventType === NOTIFICATION_EVENTS.NEW_ORDER && role === NOTIFICATION_ROLES.SELLER && orderId
           ? `${getFrontendBaseUrl()}/seller/orders?offer=${encodeURIComponent(orderId)}`
           : buildOrderLink(orderId, role),

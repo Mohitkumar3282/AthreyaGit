@@ -182,6 +182,16 @@ const DeliveryLayout = () => {
       : availableOrders;
     const newOrder = candidates.find((o) => {
       if (shownOrderIdsRef.current.has(o.orderId)) return false;
+      // A return pickup: the order itself is already delivered, so look at
+      // its return search instead of the delivery search.
+      if (o.isReturnPickup) {
+        return (
+          o.returnStatus === "return_pickup_assigned" &&
+          !o.returnDeliveryBoy &&
+          (!o.returnSearchExpiresAt ||
+            secondsLeftUntilDeliveryExpiry(o.returnSearchExpiresAt) > 0)
+        );
+      }
       // The list also carries orders already assigned to this rider — those
       // are not requests. Only an order still looking for a rider, with a
       // deadline that has not passed, gets the Accept / Reject pop-up.
@@ -228,7 +238,8 @@ const DeliveryLayout = () => {
       estTime: tripInfo.estTime,
       value: total,
       earnings: earnings,
-      expiresAt: newOrder.deliverySearchExpiresAt || null,
+      expiresAt:
+        (isReturnPickup ? newOrder.returnSearchExpiresAt : newOrder.deliverySearchExpiresAt) || null,
       isReturnPickup,
       isExpress,
       expressService: newOrder.expressService || null,
@@ -701,8 +712,11 @@ const DeliveryLayout = () => {
     const offer = params.get("offer");
     if (!offer) return undefined;
     let cancelled = false;
+    // Return pickups are listed separately from deliveries.
+    const listParams = params.get("kind") === "return" ? { type: "return" } : {};
     const clearParam = () => {
       params.delete("offer");
+      params.delete("kind");
       const rest = params.toString();
       navigate({ pathname: location.pathname, search: rest ? `?${rest}` : "" }, { replace: true });
     };
@@ -719,7 +733,7 @@ const DeliveryLayout = () => {
       let list = null;
       for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
         try {
-          const res = await deliveryApi.getAvailableOrders({}, { timeout: 15000 });
+          const res = await deliveryApi.getAvailableOrders(listParams, { timeout: 15000 });
           if (res?.data?.success) {
             list = res.data.results || res.data.result || [];
             break;
@@ -985,10 +999,12 @@ const DeliveryLayout = () => {
         typeof crypto !== "undefined" && crypto.randomUUID
           ? crypto.randomUUID()
           : `${Date.now()}`;
+      let acceptedReturnTask = false;
       if (activeOrder.isReturnPickup) {
         try {
           await deliveryApi.acceptReturnTask(activeOrder.id);
-        } catch (e) {
+          acceptedReturnTask = true;
+        } catch {
           await deliveryApi.acceptReturnPickup(activeOrder.id);
         }
       } else {
@@ -999,7 +1015,9 @@ const DeliveryLayout = () => {
       shownOrderIdsRef.current = new Set(shownOrderIdsRef.current).add(orderId);
       markIncomingOrderHandled(orderId);
       setActiveOrder(null);
-      if (activeOrder.isReturnPickup) {
+      // A pickup taken from the open requests has no separate task page; its
+      // steps are on the order page.
+      if (acceptedReturnTask) {
         navigate(`/delivery/return-task-details/${orderId}`);
       } else {
         navigate(`/delivery/order-details/${orderId}`);

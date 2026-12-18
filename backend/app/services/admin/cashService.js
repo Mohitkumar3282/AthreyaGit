@@ -1,7 +1,8 @@
 import Delivery from "../../models/delivery.js";
 import Order from "../../models/order.js";
 import Transaction from "../../models/transaction.js";
-import Notification from "../../models/notification.js";
+import { emitNotificationEvent } from "../../modules/notifications/notification.emitter.js";
+import { NOTIFICATION_EVENTS } from "../../modules/notifications/notification.constants.js";
 import { reconcileCodCash } from "../finance/orderFinanceService.js";
 import { roundCurrency } from "../../utils/money.js";
 
@@ -241,13 +242,13 @@ export async function settleRiderCashEntry({ riderId, amount, method }) {
     meta: { source: "admin_cash_collection", orders: settledOrders.map((o) => o.orderId) },
   });
 
-  await Notification.create({
-    recipient: riderId,
-    recipientModel: "Delivery",
-    title: "Cash Settled",
-    message: `Admin has collected \u20B9${requested} cash from you. Your balance is updated.`,
-    type: "payment",
-    data: { transactionId: settlement._id },
+  // Adds it to the rider's notification list and alerts the phone.
+  emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_PAYMENT_UPDATED, {
+    kind: "cash",
+    deliveryId: riderId,
+    transactionId: settlement._id,
+    amount: requested,
+    status: "Settled",
   });
 
   return settlement;

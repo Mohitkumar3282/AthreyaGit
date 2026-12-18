@@ -1093,7 +1093,8 @@ export const updateOrderStatus = async (req, res) => {
         sellerId: order.seller,
         deliveryId: order.deliveryBoy,
       });
-      if (order.deliveryBoy) {
+      // Not when the rider set this status themselves.
+      if (order.deliveryBoy && !isAssignedDeliveryBoy) {
         emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_READY, {
           orderId: canonicalOrderId,
           deliveryId: order.deliveryBoy,
@@ -1306,6 +1307,8 @@ export const assignReturnDelivery = async (req, res) => {
       emitNotificationEvent(NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED, {
         orderId: order.orderId,
         deliveryId: riderId,
+        assignedAt: new Date(),
+        data: { commission: Number(order.returnDeliveryCommission) || undefined },
         sellerId: order.seller,
         customerId: order.customer,
       });
@@ -2553,7 +2556,9 @@ export const assignRiderToOrder = async (req, res) => {
     const rider = await Delivery.findById(deliveryBoyId);
     if (!rider) return handleResponse(res, 400, "Rider not found");
 
+    const previousRiderId = order.deliveryBoy ? String(order.deliveryBoy) : null;
     order.deliveryBoy = rider._id;
+    order.deliveryPartner = rider._id;
     order.assignedAt = new Date();
     order.workflowStatus = WORKFLOW_STATUS.DELIVERY_ASSIGNED;
     if (order.status === "pending") {
@@ -2585,9 +2590,19 @@ export const assignRiderToOrder = async (req, res) => {
       orderId: order.orderId,
       orderTypeLabel: getOrderTypeLabel(order),
       deliveryId: riderIdStr,
+      assignedAt: order.assignedAt,
       sellerId: order.seller ? order.seller.toString() : undefined,
       customerId: order.customer ? order.customer.toString() : undefined,
     });
+
+    if (previousRiderId && previousRiderId !== riderIdStr) {
+      emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED, {
+        kind: "order",
+        orderId: order.orderId,
+        deliveryId: previousRiderId,
+        assignedAt: order.assignedAt,
+      });
+    }
 
     emitToDelivery(riderIdStr, {
       event: "delivery:broadcast",

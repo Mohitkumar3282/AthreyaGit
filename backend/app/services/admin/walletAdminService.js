@@ -3,7 +3,8 @@ import Payout from "../../models/payout.js";
 import Seller from "../../models/seller.js";
 import Order from "../../models/order.js";
 import { PAYOUT_TYPE } from "../../constants/finance.js";
-import Notification from "../../models/notification.js";
+import { emitNotificationEvent } from "../../modules/notifications/notification.emitter.js";
+import { NOTIFICATION_EVENTS } from "../../modules/notifications/notification.constants.js";
 import { getAdminFinanceSummary } from "../finance/walletService.js";
 import { getLedgerEntries } from "../finance/ledgerService.js";
 
@@ -211,7 +212,22 @@ export async function updateWithdrawalStatusById({ id, status, reason }) {
   }
 
   await transaction.save();
+  if (transaction.userModel === "Delivery") {
+    notifyRiderPayment(transaction, { reason });
+  }
   return transaction;
+}
+
+/** Adds the update to the rider's notification list and alerts the phone. */
+function notifyRiderPayment(transaction, { reason } = {}) {
+  emitNotificationEvent(NOTIFICATION_EVENTS.DELIVERY_PAYMENT_UPDATED, {
+    kind: transaction.type === "Withdrawal" ? "withdrawal" : "payment",
+    deliveryId: transaction.user?._id || transaction.user,
+    transactionId: transaction._id,
+    amount: transaction.amount,
+    status: transaction.status,
+    reason,
+  });
 }
 
 export async function settleDeliveryTransactionById(id) {
@@ -225,21 +241,21 @@ export async function settleDeliveryTransactionById(id) {
     return null;
   }
 
-  await Notification.create({
-    recipient: transaction.user._id,
-    recipientModel: "Delivery",
-    title: "Payment Settled",
-    message: `Your payment of \u20B9${transaction.amount} has been settled.`,
-    type: "payment",
-    data: { transactionId: transaction._id },
-  });
+  notifyRiderPayment(transaction);
 
   return transaction;
 }
 
 export async function bulkSettleDeliveryTransactions() {
-  return Transaction.updateMany(
-    { userModel: "Delivery", status: "Pending" },
+  const pending = await Transaction.find({ userModel: "Delivery", status: "Pending" })
+    .select("user type amount")
+    .lean();
+  const result = await Transaction.updateMany(
+    { _id: { $in: pending.map((t) => t._id) }, status: "Pending" },
     { status: "Settled" },
   );
+  for (const transaction of pending) {
+    notifyRiderPayment({ ...transaction, status: "Settled" });
+  }
+  return result;
 }

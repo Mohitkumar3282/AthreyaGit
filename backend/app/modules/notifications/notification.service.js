@@ -31,6 +31,14 @@ const TIME_CRITICAL_EVENTS = new Set([
   NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED,
 ].filter(Boolean));
 
+/** Rider tasks that can be assigned or removed more than once per order. */
+const RIDER_TASK_EVENTS = new Set([
+  NOTIFICATION_EVENTS.DELIVERY_ASSIGNED,
+  NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED,
+  NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED,
+  NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED,
+]);
+
 const notificationEmitter = new EventEmitter();
 const localDedupeStore = new Map();
 let listenerRegistered = false;
@@ -60,8 +68,14 @@ function dedupeKeyForNotification(eventType, notification, payload = {}) {
     orderRef = `${payload.transactionId || "withdrawal"}:${payload.status || "updated"}`;
   } else if (eventType === NOTIFICATION_EVENTS.SELLER_APPLICATION_REVIEWED) {
     orderRef = `${notification?.userId || "seller"}:${payload.applicationStatus || "reviewed"}:${payload.reviewedAt || "reviewed"}`;
+  } else if (eventType === NOTIFICATION_EVENTS.DELIVERY_PAYMENT_UPDATED) {
+    orderRef = `${payload.transactionId || "payment"}:${payload.status || "updated"}`;
+  } else if (RIDER_TASK_EVENTS.has(eventType) && payload.assignedAt) {
+    // The same order can be given to (or taken from) the same rider again.
+    orderRef = `${payload.orderId || "order"}:${new Date(payload.assignedAt).getTime()}`;
   } else if (
-    eventType === NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST &&
+    (eventType === NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST ||
+      eventType === NOTIFICATION_EVENTS.NEW_RETURN_BROADCAST) &&
     payload.searchDeadline
   ) {
     // Each search attempt has its own deadline: one alert per attempt.
@@ -138,6 +152,8 @@ function isDeliveryUpdateEvent(eventType) {
     NOTIFICATION_EVENTS.DELIVERY_ASSIGNED,
     NOTIFICATION_EVENTS.ORDER_READY,
     NOTIFICATION_EVENTS.RETURN_PICKUP_ASSIGNED,
+    NOTIFICATION_EVENTS.CANCELLATION_PICKUP_ASSIGNED,
+    NOTIFICATION_EVENTS.DELIVERY_UNASSIGNED,
     NOTIFICATION_EVENTS.RETURN_PICKUP_OTP,
     NOTIFICATION_EVENTS.PICKUP_OTP,
     NOTIFICATION_EVENTS.DELIVERY_OTP,
@@ -318,7 +334,12 @@ export async function notify(eventType, payload = {}) {
       // defaults to PROCESS_ROLE=api (no worker), and then sellers / riders
       // with the app closed never got a push. If the direct send fails the
       // job is still queued, so retries keep working wherever a worker runs.
-      if (isRedisEnabled() && TIME_CRITICAL_EVENTS.has(eventType)) {
+      // Every rider alert goes this way: a rider on the road must hear at once
+      // that an order was cancelled, taken away or is ready.
+      const sendNow =
+        TIME_CRITICAL_EVENTS.has(eventType) ||
+        notification.role === NOTIFICATION_ROLES.DELIVERY;
+      if (isRedisEnabled() && sendNow) {
         try {
           await deliverNotificationById(notificationIdStr);
           enqueued += 1;
