@@ -74,6 +74,26 @@ const ORDER_ALERT_EVENTS = new Set([
 ]);
 
 /**
+ * Rider app 1.0.3 starts its own ringtone service when a push carries one of
+ * these eventTypes, but the app does not declare the Android permission
+ * FOREGROUND_SERVICE_MEDIA_PLAYBACK, so Android kills it before the alert is
+ * shown. Under another name the app leaves the push alone and Android shows it
+ * on the app's own ringtone channel. Both events only ever go to riders.
+ * Once a fixed rider app is released, set RIDER_APP_RINGTONE_FIXED=true.
+ */
+const RIDER_SAFE_EVENT_NAMES = {
+  NEW_DELIVERY_BROADCAST: "DELIVERY_REQUEST",
+  DELIVERY_ASSIGNED: "DELIVERY_ASSIGNMENT",
+};
+
+function eventNameForApp(eventType) {
+  if (String(process.env.RIDER_APP_RINGTONE_FIXED || "").toLowerCase() === "true") {
+    return eventType;
+  }
+  return RIDER_SAFE_EVENT_NAMES[eventType] || eventType;
+}
+
+/**
  * Native-app (Android / iOS) delivery options. Before this the push carried
  * no sound or priority, so the Flutter app showed it silently — riders and
  * shops did not notice new orders.
@@ -138,12 +158,14 @@ export async function sendFCM(tokens = [], payload = {}) {
 
   const messaging = getMessagingClient();
   const data = toStringMap(payload.data || {});
+  const eventType = data.eventType || data.type || payload.type;
   const link = data.link || payload?.data?.link || "";
   const resolvedLink = isWebLink(link) ? link : "";
   const title = payload.title || "";
   const body = payload.body || payload.message || "";
   const tag = data.orderId || data.eventType || "quick-commerce";
   const image = resolveImageUrl(payload, data);
+  if (data.eventType) data.eventType = eventNameForApp(data.eventType);
   const chunks = chunkArray(tokens, MAX_FCM_MULTICAST_TOKENS);
 
   const merged = {
@@ -166,7 +188,7 @@ export async function sendFCM(tokens = [], payload = {}) {
         body,
         tag,
         image,
-        eventType: data.eventType || data.type || payload.type,
+        eventType,
       }),
       webpush: {
         headers: {
