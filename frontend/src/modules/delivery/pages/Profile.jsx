@@ -69,6 +69,13 @@ const Profile = () => {
     : "—";
   const ratingLabel = typeof rider?.rating === "number" ? rider.rating.toFixed(1) : "5.0";
 
+  const bankLabel = !rider
+    ? "Your payout account"
+    : rider.accountNumber
+      ? `Account **** ${String(rider.accountNumber).slice(-4)}`
+      : "Not added yet";
+  const documentsLabel = `Aadhaar, PAN, Driving Licence${rider ? (rider.isVerified ? " (Verified)" : " (In review)") : ""}`;
+
   const menuItems = [
     {
       icon: User,
@@ -80,14 +87,14 @@ const Profile = () => {
     {
       icon: Truck,
       label: "Vehicle Information",
-      sub: "Bike, License, Insurance",
+      sub: "Vehicle type, Number, Licence",
       color: "text-orange-600 bg-orange-50",
       path: "/delivery/profile/vehicle-info",
     },
     {
       icon: CreditCard,
       label: "Bank Account",
-      sub: "HDFC Bank **** 8921",
+      sub: bankLabel,
       color: "text-brand-600 bg-brand-50",
       path: "/delivery/profile/bank-account",
     },
@@ -101,28 +108,28 @@ const Profile = () => {
     {
       icon: FileText,
       label: "Documents",
-      sub: "Aadhar, PAN, DL (Verified)",
+      sub: documentsLabel,
       color: "text-purple-600 bg-purple-50",
       path: "/delivery/profile/documents",
     },
     {
       icon: Shield,
       label: "Safety & Privacy",
-      sub: "Emergency contacts, App permissions",
+      sub: "Emergency call, Location privacy",
       color: "text-red-600 bg-red-50",
       path: "/delivery/profile/safety-privacy",
     },
     {
       icon: Settings,
       label: "Settings",
-      sub: "Notifications, Language, Theme",
+      sub: "Language, Notifications",
       color: "text-gray-600 bg-gray-50",
       path: "/delivery/profile/settings",
     },
     {
       icon: HelpCircle,
       label: "Help & Support",
-      sub: "FAQs, Chat support",
+      sub: "FAQs, Contact support",
       color: "text-teal-600 bg-teal-50",
       path: "/delivery/profile/help-support",
     },

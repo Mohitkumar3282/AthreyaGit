@@ -1,0 +1,110 @@
+/* Home page: "What Do You Need Today?" cards.
+   cqw = 1% of the card's (or section's) width, so everything scales together. */
+.xs-section {
+  margin: 14px 8px 18px;
+}
+.xs-inner {
+  container-type: inline-size;
+  max-width: 900px;
+  margin: 0 auto;
+}
+/* index.css sets one font on everything with !important. */
+.xs-section .xs-heading,
+.xs-section .xs-heading span,
+.xs-section .xs-text,
+.xs-section .xs-fit {
+  font-family: "Baloo 2", "Plus Jakarta Sans", sans-serif !important;
+}
+.xs-heading {
+  margin: 0 0 3cqw;
+  text-align: center;
+  color: #fff;
+  font-size: clamp(18px, 3.8cqw, 34px);
+  font-weight: 800;
+  line-height: 1.3;
+  text-shadow: 0 2px 4px rgb(0 0 0 / 0.55);
+}
+.xs-heading span {
+  color: #ffee00;
+}
+.xs-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  container-type: inline-size;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 0.5));
+  transition: transform 0.15s ease;
+}
+.xs-card:active {
+  transform: scale(0.97);
+}
+.xs-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.xs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.9cqw 1.5cqw;
+}
+
+/* Text box: centred on (--x, --y) of the card. */
+.xs-text {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  transform: translate(-50%, -50%);
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+  line-height: 1;
+}
+.xs-fit {
+  flex: none;
+  font-size: calc(var(--size) * var(--fit, 1));
+  font-weight: 700;
+}
+.xs-title {
+  color: #fff;
+  text-shadow: 0 0.5cqw 0.6cqw rgb(0 0 0 / 0.55);
+}
+/* The lettering in the design is a little taller than the font. */
+.xs-title .xs-fit,
+.xs-heading {
+  transform: scaleY(1.1);
+}
+.xs-pill .xs-fit {
+  display: flex;
+  align-items: center;
+  height: var(--h);
+  padding: 0.5cqw 3.6cqw 0;
+  border-radius: 99px;
+  background: #ffee00;
+  color: #0b0b0b;
+  box-shadow: 0 0.6cqw 1.1cqw rgb(0 0 0 / 0.5);
+}
+
+.xs-send .xs-title { --x: 60.5%; --y: 21.5%; --w: 47cqw; --size: 8.4cqw; }
+.xs-send .xs-pill { --x: 60.6%; --y: 44.3%; --w: 48cqw; --h: 7.8cqw; --size: 4.9cqw; }
+.xs-shop .xs-title { --x: 59.8%; --y: 31.6%; --w: 46cqw; --size: 8.3cqw; }
+.xs-shop .xs-pill { --x: 60.4%; --y: 59%; --w: 46.5cqw; --h: 8.4cqw; --size: 4.6cqw; }
+.xs-cargo .xs-title { --x: 63.1%; --y: 18.2%; --w: 52cqw; --size: 7.6cqw; }
+.xs-cargo .xs-pill { --x: 61.7%; --y: 40.2%; --w: 46cqw; --h: 7.6cqw; --size: 4.5cqw; }
+.xs-ride .xs-title { --x: 61%; --y: 32.4%; --w: 46cqw; --size: 8.8cqw; }
+.xs-ride .xs-pill { --x: 61.8%; --y: 59.8%; --w: 46cqw; --h: 9.4cqw; --size: 6.1cqw; }
+.xs-shop .xs-pill .xs-fit { padding-inline: 2.8cqw; }
+.xs-ride .xs-pill .xs-fit { padding-inline: 5.8cqw; }
+
+.xs-whatsapp {
+  width: 78.2%;
+  margin: 0 auto 2.5cqw;
+}
+.xs-whatsapp .xs-title { --x: 42.8%; --y: 34%; --w: 43cqw; --size: 5.55cqw; text-shadow: 0 0.3cqw 0.4cqw rgb(0 0 0 / 0.5); }
+.xs-whatsapp .xs-subtitle { --x: 42.7%; --y: 69.5%; --w: 43cqw; --size: 3.3cqw; color: #fff; }
+.xs-whatsapp .xs-now { --x: 79.8%; --y: 50.5%; --w: 20cqw; --size: 3.85cqw; color: #04570a; }

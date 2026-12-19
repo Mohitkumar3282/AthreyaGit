@@ -742,7 +742,8 @@ const PickupDelivery = () => {
         if (!Array.isArray(fetchedShops)) fetchedShops = [];
         setShops(fetchedShops);
         if (fetchedShops.length > 0 && !selectedShopId) {
-          setSelectedShopId(fetchedShops[0]._id || fetchedShops[0].id);
+          const firstShop = fetchedShops.find((s) => s.isOpen !== false) || fetchedShops[0];
+          setSelectedShopId(firstShop._id || firstShop.id);
         }
       } catch (err) {
         console.error("Failed to load shops", err);
@@ -1018,6 +1019,10 @@ const PickupDelivery = () => {
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(amount);
+  // Message to show when the chosen shop is closed ("" when it is open).
+  const chosenShop = shops.find((s) => s._id === selectedShopId || s.id === selectedShopId);
+  const selectedShopIsClosed =
+    chosenShop?.isOpen === false ? chosenShop.closedMessage || "This shop is closed right now." : "";
   // Submit Handler for all 4 flows
   const handleBookingSubmit = async () => {
     let parcelDetailsText = "";
@@ -1055,9 +1060,14 @@ const PickupDelivery = () => {
         return;
       }
 
+      // Same fallback as the form fields: they show the chosen address's name
+      // and number until the customer types their own.
+      const receiverName = h2hReceiverName || selectedDrop.name || "";
+      const receiverPhone = h2hReceiverPhone || selectedDrop.phone || "";
+
       dropAddressData = selectedDrop ? {
-        name: h2hReceiverName || selectedDrop.name || "Receiver",
-        phone: h2hReceiverPhone || selectedDrop.phone || "",
+        name: receiverName || "Receiver",
+        phone: receiverPhone,
         address: dropAddrStr,
         city: selectedDrop.city || "Aswapuram",
         location: selectedDrop.location || { lat: 17.7833, lng: 80.8500 }
@@ -1080,7 +1090,7 @@ const PickupDelivery = () => {
         `🔢 Items: ${h2hItemsCount || 1} | ⚖️ Weight: ${h2hWeight}\n` +
         `📝 Details: ${h2hParcelDetails}${h2hInstructions ? ` | Instructions: ${h2hInstructions}` : ""}\n` +
         `📤 Pickup From: ${h2hPickupAddress} (Sender: ${h2hSenderName} - ${h2hSenderPhone})\n` +
-        `📥 Drop To: ${dropAddrStr} (Receiver: ${h2hReceiverName} - ${h2hReceiverPhone})`;
+        `📥 Drop To: ${dropAddrStr} (Receiver: ${[receiverName, receiverPhone].filter(Boolean).join(" - ")})`;
 
       expressMetaData = {
         parcelWeight: h2hWeight,
@@ -1088,8 +1098,8 @@ const PickupDelivery = () => {
         itemsCount: h2hItemsCount,
         senderName: h2hSenderName,
         senderPhone: h2hSenderPhone,
-        receiverName: h2hReceiverName,
-        receiverPhone: h2hReceiverPhone,
+        receiverName,
+        receiverPhone,
       };
     }
 
@@ -1099,6 +1109,10 @@ const PickupDelivery = () => {
       const shopTitle = selectedShop ? selectedShop.shopName : customShopName;
       if (!shopTitle.trim()) {
         toast.error("Please select a store or enter shop name");
+        return;
+      }
+      if (selectedShop?.isOpen === false) {
+        toast.error(`${selectedShop.closedMessage || "This shop is closed right now."} Please choose another shop.`);
         return;
       }
       if (!shopParcelDetails.trim()) {
@@ -1590,6 +1604,12 @@ const PickupDelivery = () => {
                 allowCustom={true}
                 customValue="custom_shop"
               />
+
+              {selectedShopIsClosed && (
+                <p role="alert" className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13.5px] font-bold text-red-700">
+                  {selectedShopIsClosed} You can order once it opens, or choose another shop.
+                </p>
+              )}
 
               {selectedShopId === "custom_shop" && (
                 <div className="grid grid-cols-2 gap-2 mt-2">

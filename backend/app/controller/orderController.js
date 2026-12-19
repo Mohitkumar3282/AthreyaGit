@@ -1,4 +1,5 @@
 import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
+import { sellerToNotify } from "../utils/sellerToNotify.js";
 import Order from "../models/order.js";
 import Cart from "../models/cart.js";
 import Product from "../models/product.js";
@@ -34,6 +35,7 @@ import {
   calculateCustomerDeliveryFee,
   calculateRiderPayout,
 } from "../services/finance/pricingService.js";
+import { getShopStatus } from "../services/shopHoursService.js";
 import { getOrCreateFinanceSettings } from "../services/finance/financeSettingsService.js";
 import { generateUniquePublicOrderId } from "../services/orderIdService.js";
 import { estimateDeliveryEta } from "../services/deliveryEtaService.js";
@@ -367,6 +369,14 @@ export const placeCustomPickupOrder = async (req, res) => {
     // shop or the fallback operations store below goes straight to riders.
     const requiresSellerAcceptance =
       normalizedExpressService === "shop_to_home" && Boolean(seller);
+    // Same rule as regular orders: a listed shop can only be ordered from
+    // while it is open.
+    if (requiresSellerAcceptance) {
+      const shopStatus = getShopStatus(seller);
+      if (!shopStatus.isOpen) {
+        return handleResponse(res, 409, shopStatus.closedMessage || "Shop is closed");
+      }
+    }
     if (!seller) {
       seller = await Seller.findOne({ isActive: true, isVerified: true }).lean() || await Seller.findOne({}).lean();
     }
@@ -532,9 +542,10 @@ export const placeCustomPickupOrder = async (req, res) => {
         riderPayoutTotal,
         platformLogisticsMargin: subtractMoney(deliveryFee, riderPayoutTotal),
         platformTotalEarning: subtractMoney(deliveryFee, riderPayoutTotal),
-        codCollectedAmount: req.body.paymentMode === "COD" ? grandTotal : 0,
+        // Filled in when the rider collects the cash (handleCodOrderFinance).
+        codCollectedAmount: 0,
         codRemittedAmount: 0,
-        codPendingAmount: req.body.paymentMode === "COD" ? grandTotal : 0,
+        codPendingAmount: 0,
         walletAmount: 0,
         distanceKmActual: distanceKm,
         distanceKmRounded: Math.ceil(distanceKm),
@@ -1017,7 +1028,7 @@ export const updateOrderStatus = async (req, res) => {
         orderId: canonicalOrderId,
         customerId: order.customer,
         userId: order.customer,
-        sellerId: order.seller,
+        sellerId: sellerToNotify(order),
         deliveryId: order.deliveryBoy,
       });
     }
@@ -1043,7 +1054,7 @@ export const updateOrderStatus = async (req, res) => {
         orderId: canonicalOrderId,
         customerId: order.customer,
         userId: order.customer,
-        sellerId: order.seller,
+        sellerId: sellerToNotify(order),
         deliveryId: order.deliveryBoy,
       });
 
@@ -2492,9 +2503,10 @@ export const createManualOrder = async (req, res) => {
         riderPayoutTotal: riderPricing.riderPayoutBase + riderPricing.riderPayoutDistance + riderPricing.riderPayoutBonus,
         platformLogisticsMargin: calculatedDeliveryFee - (riderPricing.riderPayoutBase + riderPricing.riderPayoutDistance),
         platformTotalEarning: calculatedDeliveryFee - (riderPricing.riderPayoutBase + riderPricing.riderPayoutDistance),
-        codCollectedAmount: paymentMode === "COD" ? grandTotal : 0,
+        // Filled in when the rider collects the cash (handleCodOrderFinance).
+        codCollectedAmount: 0,
         codRemittedAmount: 0,
-        codPendingAmount: paymentMode === "COD" ? grandTotal : 0,
+        codPendingAmount: 0,
         walletAmount: 0,
         distanceKmActual: distanceKm,
         distanceKmRounded: Math.ceil(distanceKm),

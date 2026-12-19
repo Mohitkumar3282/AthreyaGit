@@ -14,7 +14,8 @@
   <link rel="preconnect" href="https://images.unsplash.com" crossorigin>
 
   <!--
-    Only Plus Jakarta Sans is ever rendered: it is first in the font-family
+    Baloo 2 is used by the Home service cards and the customer bottom menu.
+    Elsewhere only Plus Jakarta Sans is ever rendered: it is first in the font-family
     stack in index.css, so the Inter / Outfit / Nunito families that used to be
     requested here could never win. Dropping them takes the webfont request
     count from ~18 files to 2.
@@ -23,13 +24,13 @@
     paint; `display=swap` means text paints immediately in the system fallback.
   -->
   <link rel="preload" as="style"
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap">
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&family=Baloo+2:wght@700;800&display=swap">
   <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&family=Baloo+2:wght@700;800&display=swap"
     media="print" onload="this.media='all';this.onload=null">
   <noscript>
     <link rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap">
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&family=Baloo+2:wght@700;800&display=swap">
   </noscript>
 
   <title>Athreya Delivery</title>

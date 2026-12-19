@@ -481,9 +481,9 @@ export async function handleCodOrderFinance(
       session,
     });
 
-    order.paymentBreakdown.codCollectedAmount = roundCurrency(
-      (order.paymentBreakdown?.codCollectedAmount || 0) + codAmountNet,
-    );
+    // Set, not added: this runs once per order (codMarkedCollected above), and
+    // some orders were created with the full amount already stored here.
+    order.paymentBreakdown.codCollectedAmount = codAmountNet;
     order.paymentBreakdown.codRemittedAmount = roundCurrency(
       order.paymentBreakdown?.codRemittedAmount || 0,
     );

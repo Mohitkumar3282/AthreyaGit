@@ -248,7 +248,7 @@ const AddProduct = () => {
 
       <div className="bg-white rounded-lg shadow-xl overflow-hidden flex flex-col md:flex-row min-h-[600px] border border-slate-100">
         {/* Sidebar Tabs */}
-        <div className="md:w-64 bg-slate-50/50 border-r border-slate-100 p-4 space-y-1 overflow-y-auto">
+        <div className="flex flex-wrap gap-1 p-2 border-b border-slate-100 bg-slate-50/50 md:block md:w-64 md:space-y-1 md:overflow-y-auto md:border-b-0 md:border-r md:p-4">
           {[
             { id: "general", label: "General Info", icon: HiOutlineTag },
             { id: "variants", label: "Item Variants", icon: HiOutlineSwatch },
@@ -259,7 +259,7 @@ const AddProduct = () => {
               key={tab.id}
               onClick={() => setModalTab(tab.id)}
               className={cn(
-                "w-full flex items-center space-x-3 px-4 py-3 rounded-md text-xs font-bold transition-all text-left",
+                "w-auto shrink-0 md:w-full flex items-center gap-2 md:gap-3 px-3 py-2.5 md:px-4 md:py-3 whitespace-nowrap rounded-md text-xs font-bold transition-all text-left",
                 modalTab === tab.id
                   ? "bg-white text-primary shadow-sm ring-1 ring-slate-100"
                   : "text-slate-600 hover:bg-slate-100",
@@ -269,8 +269,8 @@ const AddProduct = () => {
             </button>
           ))}
 
-          <div className="pt-8 px-4">
-            <div className="p-4 bg-brand-50 rounded-md border border-brand-100">
+          <div className="w-full pt-1 md:pt-8 md:px-4">
+            <div className="px-3 py-2 md:p-4 bg-brand-50 rounded-md border border-brand-100">
               <p className="text-[9px] font-bold text-brand-600 uppercase tracking-widest mb-1">
                 Status
               </p>
@@ -288,7 +288,7 @@ const AddProduct = () => {
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 p-8 overflow-y-auto">
+        <div className="flex-1 p-4 sm:p-8 overflow-y-auto">
           {modalTab === "general" && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-2 duration-300">
               <div className="space-y-1.5 flex flex-col">

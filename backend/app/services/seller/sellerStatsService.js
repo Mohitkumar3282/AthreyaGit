@@ -361,7 +361,6 @@ async function computeSellerStats(sellerOid, range) {
       totalSales: `₹${totalSales.toLocaleString()}`,
       totalOrders: totalOrders.toLocaleString(),
       avgOrderValue: `₹${Math.round(avgOrderValue).toLocaleString()}`,
-      conversionRate: totalOrders > 0 ? "4.2%" : "0%",
       salesTrend: `${salesTrendPerc > 0 ? "+" : ""}${salesTrendPerc}%`,
       ordersTrend: `${ordersTrendPerc > 0 ? "+" : ""}${ordersTrendPerc}%`,
     },

@@ -255,6 +255,23 @@ describe("finance order flow", () => {
     );
   });
 
+  it("ignores an amount stored before the cash was collected", async () => {
+    currentOrder.paymentMode = "COD";
+    currentOrder.status = "delivered";
+    currentOrder.orderStatus = "delivered";
+    // Older Express orders were created with the full total already here.
+    currentOrder.paymentBreakdown.codCollectedAmount = 300;
+    currentOrder.paymentBreakdown.codPendingAmount = 300;
+
+    const updated = await handleCodOrderFinance(
+      { _id: "order-1" },
+      { deliveryPartnerId: "rider-1" },
+    );
+
+    expect(updated.paymentBreakdown.codCollectedAmount).toBe(250);
+    expect(updated.paymentBreakdown.codPendingAmount).toBe(250);
+  });
+
   it("keeps COD collection idempotent if already marked", async () => {
     currentOrder.paymentMode = "COD";
     currentOrder.status = "delivered";

@@ -56,6 +56,11 @@ export function getLegacyStatusFromOrder(order) {
   if (v >= 2 && order.workflowStatus) {
     const workflowStatus = String(order.workflowStatus).toUpperCase();
 
+    // The workflow has no "packed" step; the shop marks it on `status`.
+    if (order.status === "packed" && legacyFromWorkflow(workflowStatus) === "confirmed") {
+      return "packed";
+    }
+
     if (workflowStatus === WORKFLOW_STATUS.OUT_FOR_DELIVERY) {
       return "out_for_delivery";
     }

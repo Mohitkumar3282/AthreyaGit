@@ -275,9 +275,7 @@ export const getShopReviews = async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    const finalReviews = dbReviews.length > 0 ? dbReviews : mockReviews;
-
-    return handleResponse(res, 200, "Shop reviews fetched successfully", finalReviews);
+    return handleResponse(res, 200, "Shop reviews fetched successfully", dbReviews);
   } catch (error) {
     return handleResponse(res, 500, error.message);
   }
@@ -376,8 +374,8 @@ export const getSimilarShops = async (req, res) => {
       };
     });
 
-    // If no real similar shops exist in category, return the other mock seller as fallback
-    if (formatted.length === 0) {
+    // Demo shops only: show the other demo shop. A real shop gets an empty list.
+    if (formatted.length === 0 && id.startsWith("mock-")) {
       const alternateMockId = id === "mock-1" ? "mock-2" : "mock-1";
       formatted.push({
         ...getMockSeller(alternateMockId),

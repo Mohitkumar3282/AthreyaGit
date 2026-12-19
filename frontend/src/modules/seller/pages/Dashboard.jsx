@@ -4,7 +4,7 @@ import Card from "@shared/components/ui/Card";
 import PageHeader from "@shared/components/ui/PageHeader";
 import Badge from "@shared/components/ui/Badge";
 import {
-  DollarSign,
+  IndianRupee,
   Truck,
   Package,
   TrendingUp,
@@ -36,6 +36,7 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { sellerApi } from "../services/sellerApi";
+import { shortLabel, topCategories } from "../utils/topCategories";
 import { toast } from "sonner";
 import { useSellerOrders } from "../context/SellerOrdersContext";
 
@@ -99,8 +100,10 @@ const Dashboard = () => {
   const revenueMax = Math.max(1, ...revenueChartData.map((d) => d.sales));
 
   // Week-over-week trends computed by the backend (e.g. "+12.5%", "-4%", "0%").
-  const trendType = (value) =>
-    String(value || "").trim().startsWith("-") ? "decrease" : "increase";
+  const trendType = (value) => {
+    if (!parseFloat(value)) return "same";
+    return String(value).trim().startsWith("-") ? "decrease" : "increase";
+  };
   const salesTrend = statsData?.overview?.salesTrend || "0%";
   const ordersTrend = statsData?.overview?.ordersTrend || "0%";
 
@@ -110,7 +113,7 @@ const Dashboard = () => {
       value: statsData?.overview?.totalSales || "₹0",
       change: salesTrend,
       changeType: trendType(salesTrend),
-      icon: DollarSign,
+      icon: IndianRupee,
       iconBg: "bg-brand-50",
       iconColor: "text-brand-600",
       description: "delivered orders, vs last week",
@@ -165,7 +168,7 @@ const Dashboard = () => {
     {
       title: "View Earnings",
       description: "Check your revenue and payouts",
-      icon: DollarSign,
+      icon: IndianRupee,
       path: "/seller/earnings",
       variant: "outline-emerald", // white bg, border, emerald accent
     },
@@ -197,11 +200,9 @@ const Dashboard = () => {
     if (!order) return null;
     const addr = order.address;
     const addressStr = [
-      addr?.line1,
-      addr?.line2,
+      addr?.address,
+      addr?.landmark,
       addr?.city,
-      addr?.state,
-      addr?.pincode,
     ]
       .filter(Boolean)
       .join(", ");
@@ -291,10 +292,14 @@ const Dashboard = () => {
                       <span
                         className={cn(
                           "text-xs font-semibold flex items-center gap-1",
-                          stat.changeType === "increase" ? "text-brand-600" : "text-red-600"
+                          stat.changeType === "increase" && "text-brand-600",
+                          stat.changeType === "decrease" && "text-red-600",
+                          stat.changeType === "same" && "text-slate-500"
                         )}
                       >
-                        <TrendingUp className={cn("h-3 w-3", stat.changeType === "decrease" && "rotate-180")} />
+                        {stat.changeType !== "same" && (
+                          <TrendingUp className={cn("h-3 w-3", stat.changeType === "decrease" && "rotate-180")} />
+                        )}
                         {stat.change}
                       </span>
                     ) : null}
@@ -412,19 +417,20 @@ const Dashboard = () => {
         </Card>
 
         {/* Product Performance */}
-        <Card title="Top Categories" subtitle="Sales by category">
+        <Card title="Top Categories" subtitle="Number of products in each category">
           <div className="h-[300px] min-h-[280px] w-full mt-4">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={statsData?.categoryMix || []} layout="vertical">
+              <BarChart data={topCategories(statsData?.categoryMix)} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: "#475569", fontSize: 12 }} />
+                <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "#475569", fontSize: 12 }} />
                 <YAxis
                   type="category"
                   dataKey="subject"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fill: "#475569", fontSize: 12 }}
-                  width={80}
+                  width={110}
+                  tickFormatter={(label) => shortLabel(label)}
                 />
                 <Tooltip
                   contentStyle={{
@@ -435,7 +441,7 @@ const Dashboard = () => {
                     color: "#334155",
                   }}
                 />
-                <Bar dataKey="A" fill="#4f46e5" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="A" name="Products" barSize={22} fill="#4f46e5" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -636,14 +642,14 @@ const Dashboard = () => {
                 <h4 className="text-xs font-black text-slate-600 uppercase tracking-widest mb-3 sm:mb-4">
                   Items Ordered ({selectedOrder.items.length})
                 </h4>
-                <div className="space-y-3 max-h-52 sm:max-h-64 overflow-y-auto pr-1">
+                <div className="space-y-3 sm:max-h-64 sm:overflow-y-auto pr-1">
                   {selectedOrder.items.map((item, idx) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between p-3 bg-white ring-1 ring-slate-100 rounded-2xl group hover:shadow-md transition-all"
                     >
                       <div className="flex items-center gap-4">
-                        <div className="h-12 w-12 rounded-xl overflow-hidden bg-slate-50 ring-1 ring-slate-200">
+                        <div className="h-12 w-12 shrink-0 rounded-xl overflow-hidden bg-slate-50 ring-1 ring-slate-200">
                           {item.image ? (
                             <img
                               src={item.image}

@@ -2,24 +2,32 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
-  MessageCircle,
+  Mail,
   Phone,
   HelpCircle,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import Button from "@/shared/components/ui/Button";
 import Card from "@/shared/components/ui/Card";
+import { useSettings } from "@core/context/SettingsContext";
+import { mailHref, telHref } from "@/shared/utils/contactLinks";
 import { motion, AnimatePresence } from "framer-motion";
 
 const HelpSupport = () => {
   const navigate = useNavigate();
+  const { settings } = useSettings();
+
+  // Only the contacts the admin has filled in are shown.
+  const channels = [
+    { label: "Call Support", value: settings?.supportPhone, href: telHref(settings?.supportPhone), icon: Phone },
+    { label: "Email Support", value: settings?.supportEmail, href: mailHref(settings?.supportEmail), icon: Mail },
+  ].filter((channel) => channel.href);
 
   const faqs = [
     {
       question: "How do I change my bank account details?",
       answer:
-        "Go to Profile > Bank Account and tap on 'Request Change'. You will need to upload a cancelled cheque or passbook copy for verification.",
+        "Go to Profile > Bank Account, type the new account number and IFSC code, and save.",
     },
     {
       question: "What if I can't find the customer's location?",
@@ -29,12 +37,12 @@ const HelpSupport = () => {
     {
       question: "How are my earnings calculated?",
       answer:
-        "Earnings are based on base fare + distance pay + surge pricing (if applicable). You can view detailed breakdown in the Earnings tab.",
+        "Your pay for an order depends on the delivery distance, plus any tip from the customer. You can see the amount for every order in the Earnings tab.",
     },
     {
       question: "I had an accident during delivery. What to do?",
       answer:
-        "Use the SOS button immediately in the Safety section. Our emergency response team will contact you and provide assistance.",
+        "Stop at a safe place and call 112 for police or ambulance. You can also call from Profile > Safety & Privacy. After that, tell support so your order can be given to another rider.",
     },
   ];
 
@@ -60,22 +68,23 @@ const HelpSupport = () => {
 
       <div className="p-4 max-w-lg mx-auto space-y-6">
         {/* Support Channels */}
-        <section className="grid grid-cols-2 gap-4">
-          <Card className="p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:shadow-md transition-shadow">
-            <div className="w-12 h-12 bg-brand-100 rounded-full flex items-center justify-center text-brand-600 mb-3">
-              <MessageCircle size={24} />
-            </div>
-            <h4 className="font-bold text-gray-800">Chat Support</h4>
-            <p className="text-[14px] text-gray-700 mt-1">Wait time: ~2 mins</p>
-          </Card>
-          <Card className="p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:shadow-md transition-shadow">
-            <div className="w-12 h-12 bg-brand-100 rounded-full flex items-center justify-center text-brand-600 mb-3">
-              <Phone size={24} />
-            </div>
-            <h4 className="font-bold text-gray-800">Call Support</h4>
-            <p className="text-[14px] text-gray-700 mt-1">Available 24/7</p>
-          </Card>
-        </section>
+        {channels.length > 0 && (
+          <section className="grid gap-3">
+            {channels.map(({ label, value, href, icon: Icon }) => (
+              <a key={label} href={href} className="block">
+                <Card className="hover:shadow-md transition-shadow" contentClassName="flex items-center">
+                  <div className="w-12 h-12 shrink-0 bg-brand-100 rounded-full flex items-center justify-center text-brand-600 mr-4">
+                    <Icon size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-gray-800">{label}</h4>
+                    <p className="text-[14px] text-gray-700 mt-0.5 break-all">{value}</p>
+                  </div>
+                </Card>
+              </a>
+            ))}
+          </section>
+        )}
 
         {/* FAQs */}
         <section>
@@ -116,13 +125,6 @@ const HelpSupport = () => {
             ))}
           </div>
         </section>
-
-        <div className="text-center pt-8">
-          <p className="text-gray-700 text-[16px]">Still need help?</p>
-          <Button variant="link" className="text-primary font-bold">
-            View All FAQs
-          </Button>
-        </div>
       </div>
     </div>
   );

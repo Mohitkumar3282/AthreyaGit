@@ -1,4 +1,5 @@
 import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
+import { sellerToNotify } from "../utils/sellerToNotify.js";
 import mongoose from "mongoose";
 import Order from "../models/order.js";
 import DeliveryAssignment from "../models/deliveryAssignment.js";
@@ -616,6 +617,15 @@ async function assertRiderWithinCashLimit(deliveryOid, orderId) {
   }
 }
 
+/**
+ * "packed" is set by the shop and has no workflow step of its own, so a rider
+ * accepting or giving back the order must not turn it back into "confirmed".
+ */
+async function statusKeepingPacked(orderId) {
+  const packed = await Order.exists({ orderId, status: "packed" });
+  return packed ? "packed" : "confirmed";
+}
+
 export async function deliveryAcceptAtomic(deliveryId, orderId, idempotencyKey) {
   orderId = await requireCanonicalOrderId(orderId);
   const deliveryOid = toDeliveryObjectId(deliveryId);
@@ -644,6 +654,7 @@ export async function deliveryAcceptAtomic(deliveryId, orderId, idempotencyKey) 
   }
 
   const now = new Date();
+  const status = await statusKeepingPacked(orderId);
   const updated = await Order.findOneAndUpdate(
     {
       orderId,
@@ -657,7 +668,7 @@ export async function deliveryAcceptAtomic(deliveryId, orderId, idempotencyKey) 
       $set: {
         deliveryBoy: deliveryOid,
         workflowStatus: WORKFLOW_STATUS.DELIVERY_ASSIGNED,
-        status: legacyStatusFromWorkflow(WORKFLOW_STATUS.DELIVERY_ASSIGNED),
+        status,
         assignedAt: now,
         deliveryRiderStep: 1,
       },
@@ -885,7 +896,7 @@ export async function processDeliveryTimeoutJob({ orderId, attempt }) {
     orderId: updated.orderId,
     customerId: updated.customer,
     userId: updated.customer,
-    sellerId: updated.seller,
+    sellerId: sellerToNotify(updated),
     deliveryId: updated.deliveryBoy,
     customerMessage:
       "Order was cancelled because no delivery partner was available.",
@@ -1120,7 +1131,7 @@ export async function customerCancelV2(customerId, orderId, reason) {
     orderId: updated.orderId,
     customerId: updated.customer,
     userId: updated.customer,
-    sellerId: updated.seller,
+    sellerId: sellerToNotify(updated),
     deliveryId: updated.deliveryBoy,
     customerMessage: "Your order has been cancelled successfully.",
     sellerMessage: `Order #${updated.orderId} was cancelled by customer.`,
@@ -1148,6 +1159,7 @@ export async function riderCancelAssignmentAtomic(deliveryId, orderId, reason) {
   orderId = await requireCanonicalOrderId(orderId);
   const now = new Date();
   const deliveryMs = DEFAULT_DELIVERY_TIMEOUT_MS();
+  const status = await statusKeepingPacked(orderId);
 
   const updated = await Order.findOneAndUpdate(
     {
@@ -1160,7 +1172,7 @@ export async function riderCancelAssignmentAtomic(deliveryId, orderId, reason) {
     {
       $set: {
         workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
-        status: legacyStatusFromWorkflow(WORKFLOW_STATUS.DELIVERY_SEARCH),
+        status,
         deliveryBoy: null,
         // Mirror field: if left set, the next save() puts this rider back.
         deliveryPartner: null,
@@ -1302,7 +1314,10 @@ export async function markArrivedAtStoreAtomic(deliveryId, orderId, lat, lng) {
     {
       $set: {
         workflowStatus: WORKFLOW_STATUS.PICKUP_READY,
-        status: legacyStatusFromWorkflow(WORKFLOW_STATUS.PICKUP_READY),
+        status:
+          order.status === "packed"
+            ? "packed"
+            : legacyStatusFromWorkflow(WORKFLOW_STATUS.PICKUP_READY),
         pickupReadyAt: now,
         deliveryRiderStep: 2,
       },
@@ -1321,16 +1336,9 @@ export async function markArrivedAtStoreAtomic(deliveryId, orderId, lat, lng) {
     { workflowStatus: WORKFLOW_STATUS.PICKUP_READY },
     updated.customer,
   );
-  emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_PACKED, {
-    orderId: updated.orderId,
-    customerId: updated.customer,
-    userId: updated.customer,
-    sellerId: updated.seller,
-    deliveryId: updated.deliveryBoy,
-  });
-  // No "Order Ready" alert here: the rider only tapped "Arrived". It is sent
-  // when the shop marks the order packed (sending it now would also block
-  // that real alert as a duplicate).
+  // No "Order Packed" / "Order Ready" alerts here: the rider only tapped
+  // "Arrived". They are sent when the shop marks the order packed (sending
+  // them now would also block those real alerts as duplicates).
   return updated;
 }
 
@@ -2031,7 +2039,7 @@ export async function verifyHandoffOtpAndDeliver(deliveryId, orderId, code) {
     customerId: updated.customer,
     userId: updated.customer,
     deliveryId: updated.deliveryBoy,
-    sellerId: updated.seller,
+    sellerId: sellerToNotify(updated),
   });
 
   return {
@@ -2370,6 +2378,14 @@ export async function verifyPickupOtpAndConfirm(deliveryId, orderId, code) {
   emitToOrder(orderId, {
     event: "delivery:pickup-otp:validated",
     payload: validatedPayload,
+  });
+
+  emitNotificationEvent(NOTIFICATION_EVENTS.OUT_FOR_DELIVERY, {
+    orderId: updated.orderId,
+    customerId: updated.customer?._id || updated.customer,
+    userId: updated.customer?._id || updated.customer,
+    deliveryId: updated.deliveryBoy,
+    sellerId: sellerToNotify(updated),
   });
 
   return {

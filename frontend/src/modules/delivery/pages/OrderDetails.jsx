@@ -16,6 +16,7 @@ import {
   Camera,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useSlideKnob } from "../utils/useSlideKnob";
 import Button from "@/shared/components/ui/Button";
 import Card from "@/shared/components/ui/Card";
 import { toast } from "sonner";
@@ -182,6 +183,7 @@ const OrderDetails = () => {
   const [itemsExpanded, setItemsExpanded] = useState(false);
   const [isSlideComplete, setIsSlideComplete] = useState(false);
   const [dragX, setDragX] = useState(0);
+  const knobX = useSlideKnob(isSlideComplete, dragX);
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [showDropOtpInput, setShowDropOtpInput] = useState(false);
   const [showPickupOtpInput, setShowPickupOtpInput] = useState(false); // Athreya Express: OTP from sender at pickup
@@ -738,7 +740,7 @@ const OrderDetails = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-28 font-sans">
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-48 font-sans">
       {/* Header */}
       <div className="bg-white/85 backdrop-blur-md sticky top-0 z-30 px-4 py-3 flex items-center justify-between border-b border-slate-100">
         <div className="flex items-center">
@@ -1413,30 +1415,6 @@ const OrderDetails = () => {
           </motion.div>
         )}
 
-        {/* Athreya Express Step 2: request pickup OTP from the sender */}
-        {!isReturn && isExpress && !usesBillPickup && step === 2 && !showPickupOtpInput && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-            <Card className="p-6 rounded-3xl shadow-sm border border-slate-100">
-              <div className="flex items-center mb-4 text-gray-800">
-                <ShieldCheck className="mr-2 text-orange-600" size={24} />
-                <h3 className="font-bold text-lg">Request Pickup OTP</h3>
-              </div>
-              <p className="text-gray-700 text-[16px] mb-4">
-                Slide to send a 4-digit code to the sender. Ask them for it before taking the parcel.
-              </p>
-              <DeliverySlideButton
-                orderId={orderId}
-                onSuccess={handlePickupOtpGenerated}
-                onError={handlePickupOtpGenerationError}
-                isPickup={true}
-                bgColor="bg-orange-500"
-                bgColorLight="bg-orange-50"
-                label="SLIDE TO SEND PICKUP OTP"
-              />
-            </Card>
-          </motion.div>
-        )}
-
         {/* Athreya Express Step 2: pickup OTP input */}
         {showPickupOtpInput && !usesBillPickup && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
@@ -1447,27 +1425,6 @@ const OrderDetails = () => {
                 onSuccess={handlePickupOtpValidationSuccess}
                 onError={handlePickupOtpValidationError}
                 onCancel={() => setShowPickupOtpInput(false)}
-              />
-            </Card>
-          </motion.div>
-        )}
-
-        {/* Normal delivery Step 3: generate OTP for customer */}
-        {!isReturn && step === 3 && !showOtpInput && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-            <Card className="p-6 rounded-3xl shadow-sm border border-slate-100">
-              <div className="flex items-center mb-4 text-gray-800">
-                <ShieldCheck className="mr-2 text-primary" size={24} />
-                <h3 className="font-bold text-lg">Generate Delivery OTP</h3>
-              </div>
-              <p className="text-gray-700 text-[16px] mb-4">
-                Slide to generate OTP for the customer.
-              </p>
-              <DeliverySlideButton
-                orderId={orderId}
-                onSuccess={handleOtpGenerated}
-                onError={handleOtpGenerationError}
-                isReturn={false}
               />
             </Card>
           </motion.div>
@@ -1541,6 +1498,42 @@ const OrderDetails = () => {
 
       </div>
 
+      {/* OTP request, pinned to the bottom like the "Arrived" slide: at the end
+          of this long page riders had to scroll to find it. */}
+      {((!isReturn && isExpress && !usesBillPickup && step === 2 && !showPickupOtpInput) ||
+        (!isReturn && step === 3 && !showOtpInput)) && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.1)]">
+          <div className="max-w-2xl mx-auto p-4">
+            <p className="mb-3 flex items-start gap-2 text-[16px] font-medium text-slate-700">
+              <ShieldCheck className={`mt-0.5 shrink-0 ${step === 2 ? "text-orange-600" : "text-primary"}`} size={20} />
+              {step === 2
+                ? "Send a 4-digit code to the sender. Ask them for it before taking the parcel."
+                : "Reached the customer? Send them the delivery OTP."}
+            </p>
+            {step === 2 ? (
+              <DeliverySlideButton
+                key="pickup-otp"
+                orderId={orderId}
+                onSuccess={handlePickupOtpGenerated}
+                onError={handlePickupOtpGenerationError}
+                isPickup={true}
+                bgColor="bg-orange-500"
+                bgColorLight="bg-orange-50"
+                label="SLIDE TO SEND PICKUP OTP"
+              />
+            ) : (
+              <DeliverySlideButton
+                key="delivery-otp"
+                orderId={orderId}
+                onSuccess={handleOtpGenerated}
+                onError={handleOtpGenerationError}
+                isReturn={false}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Slide button: for returns shown at steps 1 and 3 (navigation steps); for standard shown at steps 1-2.
           Athreya Express Home to Home skips the swipe at step 2 (sender's OTP instead); Shop / Cargo to Home swipe after the bill photo. */}
       {((isReturn && (step === 1 || step === 3) && isAssignedRider) || (!isReturn && (step === 1 || (step === 2 && needsBillPhoto)))) && (
@@ -1585,7 +1578,7 @@ const OrderDetails = () => {
                     setDragX(0);
                   }
                 }}
-                animate={{ x: isSlideComplete ? 280 : 0 }}
+                style={{ x: knobX }}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
               >

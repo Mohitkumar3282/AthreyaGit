@@ -44,6 +44,7 @@ import { MagicCard } from "@/components/ui/magic-card";
 import ShimmerButton from "@/components/ui/shimmer-button";
 import Modal from "@shared/components/ui/Modal";
 import { sellerApi } from "../services/sellerApi";
+import { shortLabel, topCategories } from "../utils/topCategories";
 import { toast } from "sonner";
 
 
@@ -121,18 +122,9 @@ const Analytics = () => {
     {
       label: "Avg Order Value",
       value: statsData?.overview?.avgOrderValue || "₹0",
-      trend: "0%", // Trend for AOV can be added later
       icon: HiOutlineUsers,
       color: "text-amber-600",
       bg: "bg-amber-50",
-    },
-    {
-      label: "Conversion Rate",
-      value: statsData?.overview?.conversionRate || "0%",
-      trend: "0%",
-      icon: HiOutlineChartBar,
-      color: "text-rose-600",
-      bg: "bg-rose-50",
     },
   ];
 
@@ -155,8 +147,8 @@ const Analytics = () => {
       const ov = statsData?.overview ?? {};
       lines.push("Overview");
       lines.push("Metric,Value");
-      ["Total Sales", "Total Orders", "Avg Order Value", "Conversion Rate"].forEach((label, i) => {
-        const key = ["totalSales", "totalOrders", "avgOrderValue", "conversionRate"][i];
+      ["Total Sales", "Total Orders", "Avg Order Value"].forEach((label, i) => {
+        const key = ["totalSales", "totalOrders", "avgOrderValue"][i];
         lines.push(`${escapeCsv(label)},${escapeCsv(ov[key] ?? "—")}`);
       });
       lines.push("");
@@ -164,9 +156,9 @@ const Analytics = () => {
       const trend = statsData?.salesTrend ?? [];
       if (trend.length) {
         lines.push("Sales Trend");
-        lines.push("Period,Sales,Traffic");
+        lines.push("Period,Sales");
         trend.forEach((d) => {
-          lines.push(`${escapeCsv(d.name)},${escapeCsv(d.sales)},${escapeCsv(d.traffic)}`);
+          lines.push(`${escapeCsv(d.name)},${escapeCsv(d.sales)}`);
         });
         lines.push("");
       }
@@ -184,7 +176,7 @@ const Analytics = () => {
       const cat = statsData?.categoryMix ?? [];
       if (cat.length) {
         lines.push("Category Mix");
-        lines.push("Category,Volume");
+        lines.push("Category,Products");
         cat.forEach((c) => {
           lines.push(`${escapeCsv(c.subject)},${escapeCsv(c.A)}`);
         });
@@ -268,7 +260,7 @@ const Analytics = () => {
       </BlurFade>
 
       {/* Quick Stats Grid - show for all tabs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {stats
           .filter((_, i) => {
             if (activeTab === "Customers") return i === 0 || i === 1; // Total Sales, Total Orders only
@@ -295,23 +287,24 @@ const Analytics = () => {
                   <h4 className="text-2xl font-black text-slate-900 mt-1 tracking-tight">
                     {stat.value}
                   </h4>
-                  <div
-                    className={cn(
-                      "flex items-center mt-3 text-xs sm:text-sm font-black px-2 py-0.5 rounded-full w-fit",
-                      stat.trend.startsWith("+")
-                        ? "text-brand-600 bg-brand-50"
-                        : "text-rose-600 bg-rose-50",
-                    )}>
-                    {stat.trend.startsWith("+") ? (
-                      <HiOutlineArrowUpRight className="mr-0.5" />
-                    ) : (
-                      <HiOutlineArrowDownRight className="mr-0.5" />
-                    )}
-                    {stat.trend}
-                    <span className="text-slate-600 ml-1 font-medium">
-                      vs prev 7d
-                    </span>
-                  </div>
+                  {stat.trend && (
+                    <div
+                      className={cn(
+                        "flex items-center mt-3 text-xs sm:text-sm font-black px-2 py-0.5 rounded-full w-fit",
+                        !parseFloat(stat.trend)
+                          ? "text-slate-600 bg-slate-100"
+                          : stat.trend.startsWith("-")
+                            ? "text-rose-600 bg-rose-50"
+                            : "text-brand-600 bg-brand-50",
+                      )}>
+                      {stat.trend.startsWith("+") && <HiOutlineArrowUpRight className="mr-0.5" />}
+                      {stat.trend.startsWith("-") && <HiOutlineArrowDownRight className="mr-0.5" />}
+                      {stat.trend}
+                      <span className="text-slate-600 ml-1 font-medium">
+                        vs prev 7d
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div
                   className={cn(
@@ -340,8 +333,8 @@ const Analytics = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Sales Performance Chart */}
         <BlurFade delay={0.4} className="lg:col-span-2">
-          <Card className="border-none shadow-xl shadow-slate-200/50 rounded-3xl p-6 bg-white overflow-hidden group h-full">
-            <div className="flex items-center justify-between mb-8">
+          <Card className="border-none shadow-xl shadow-slate-200/50 rounded-3xl p-4 sm:p-6 bg-white overflow-hidden group h-full" contentClassName="p-0 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
               <div>
                 <h3 className="text-lg font-black text-slate-900">
                   Revenue & Trends
@@ -356,7 +349,7 @@ const Analytics = () => {
                     key={range}
                     onClick={() => setChartRange(range)}
                     className={cn(
-                      "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                      "flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
                       chartRange === range
                         ? "bg-white text-primary shadow-sm"
                         : "text-slate-600 hover:text-slate-600",
@@ -366,7 +359,7 @@ const Analytics = () => {
                 ))}
               </div>
             </div>
-            <div className="h-[400px] w-full mt-4">
+            <div className="h-[280px] sm:h-[400px] w-full mt-4">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={statsData?.salesTrend || []}
@@ -375,15 +368,6 @@ const Analytics = () => {
                     <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2} />
                       <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient
-                      id="colorTraffic"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1">
-                      <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.1} />
-                      <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid
@@ -428,15 +412,6 @@ const Analytics = () => {
                     fillOpacity={1}
                     fill="url(#colorSales)"
                   />
-                  <Area
-                    type="monotone"
-                    dataKey="traffic"
-                    stroke="#8b5cf6"
-                    strokeWidth={2}
-                    strokeDasharray="5 5"
-                    fillOpacity={1}
-                    fill="url(#colorTraffic)"
-                  />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -445,35 +420,36 @@ const Analytics = () => {
 
         {/* Category Mix (Radar Chart) */}
         <BlurFade delay={0.5} className="lg:col-span-1">
-          <Card className="border-none shadow-xl shadow-slate-200/50 rounded-lg p-6 bg-white flex flex-col items-center justify-center group h-full">
+          <Card className="border-none shadow-xl shadow-slate-200/50 rounded-lg p-4 sm:p-6 bg-white flex flex-col items-center justify-center group h-full" contentClassName="w-full p-0 sm:p-5">
             <div className="w-full text-center mb-6">
               <h3 className="text-lg font-black text-slate-900">
                 Category Mix
               </h3>
               <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest">
-                Inventory Distribution
+                Products in each category
               </p>
             </div>
-            <div className="h-[350px] w-full flex items-center justify-center">
+            <div className="h-[260px] sm:h-[350px] w-full flex items-center justify-center">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart
                   cx="50%"
                   cy="50%"
-                  outerRadius="70%"
-                  data={statsData?.categoryMix || []}>
+                  outerRadius="62%"
+                  data={topCategories(statsData?.categoryMix, 6)}>
                   <PolarGrid stroke="#e2e8f0" />
                   <PolarAngleAxis
                     dataKey="subject"
+                    tickFormatter={(label) => shortLabel(label, 10)}
                     tick={{ fill: "#64748b", fontSize: 10, fontWeight: 800 }}
                   />
                   <PolarRadiusAxis
                     angle={30}
-                    domain={[0, 150]}
+                    domain={[0, "dataMax"]}
                     tick={false}
                     axisLine={false}
                   />
                   <Radar
-                    name="Volume"
+                    name="Products"
                     dataKey="A"
                     stroke="#10b981"
                     strokeWidth={3}
@@ -484,7 +460,7 @@ const Analytics = () => {
               </ResponsiveContainer>
             </div>
             <div className="grid grid-cols-3 gap-2 w-full mt-4">
-              {(statsData?.categoryMix || []).slice(0, 3).map((cat, idx) => (
+              {topCategories(statsData?.categoryMix, 3).map((cat, idx) => (
                 <div
                   key={idx}
                   className="bg-slate-50 p-3 rounded-lg flex flex-col items-center border border-slate-100/50">

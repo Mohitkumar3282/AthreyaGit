@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { ChevronLeft, Search, Mic, ChevronRight, ShoppingCart } from 'lucide-react';
+import { ChevronLeft, Search, ChevronRight, ShoppingCart, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -11,6 +11,7 @@ import { applyCloudinaryTransform } from '@/core/utils/imageUtils';
 import ProductDetailSheet from '../components/shared/ProductDetailSheet';
 import { useProductDetail } from '../context/ProductDetailContext';
 import { customerApi } from '../services/customerApi';
+import { getTeluguAreaName } from '../components/shared/MainLocationHeader';
 import MiniCart from '../components/shared/MiniCart';
 import ShopProductSearch from '../components/shared/ShopProductSearch';
 import { useLocation as useAppLocation } from '../context/LocationContext';
@@ -29,6 +30,7 @@ const CategoryProductsPage = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { currentLocation } = useAppLocation();
+    const teluguAreaName = getTeluguAreaName(currentLocation);
     const { settings } = useSettings();
     const { cartCount } = useCart();
     const { language } = useLanguage();
@@ -37,7 +39,7 @@ const CategoryProductsPage = () => {
     
     const [selectedSubCategory, setSelectedSubCategory] = useState(initialSubcategoryId);
     const [category, setCategory] = useState(null);
-    const [subCategories, setSubCategories] = useState([{ id: 'all', name: 'All', icon: 'https://cdn-icons-png.flaticon.com/128/2321/2321831.png' }]);
+    const [subCategories, setSubCategories] = useState([{ id: 'all', name: 'All' }]);
     const [products, setProducts] = useState([]);
     const [allSellers, setAllSellers] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -180,7 +182,7 @@ const CategoryProductsPage = () => {
                         icon: s.image || 'https://cdn-icons-png.flaticon.com/128/2321/2321801.png',
                         children: s.children || []
                     }));
-                    setSubCategories([{ id: 'all', name: 'All', icon: 'https://cdn-icons-png.flaticon.com/128/2321/2321831.png', children: [] }, ...subs]);
+                    setSubCategories([{ id: 'all', name: 'All', children: [] }, ...subs]);
                 } else {
                     setCategory({ name: cleanCatParam });
                 }
@@ -312,12 +314,14 @@ const CategoryProductsPage = () => {
                                 <span className="block text-[12px] font-black tracking-tight leading-none truncate">
                                     {currentLocation?.name?.includes("Aswapuram") 
                                       ? currentLocation.name.split(",")[0] 
-                                      : (currentLocation?.name || "Aswapuram (507116)")}
+                                      : (currentLocation?.name || "Select location")}
                                 </span>
                             </div>
-                            <span className="block text-[12px] font-semibold text-slate-300 ml-4 leading-tight mt-0.5 truncate max-w-full">
-                                అశ్వాపురం
-                            </span>
+                            {teluguAreaName && (
+                                <span className="block text-[12px] font-semibold text-slate-300 ml-4 leading-tight mt-0.5 truncate max-w-full">
+                                    {teluguAreaName}
+                                </span>
+                            )}
                         </div>
                     </div>
 
@@ -351,9 +355,11 @@ const CategoryProductsPage = () => {
                         >
                             <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center border border-white/20 relative">
                                 <ShoppingCart size={16} />
-                                <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10.5px] font-black rounded-full h-3.5 w-3.5 flex items-center justify-center border border-[#042A0F]">
-                                    {cartCount > 0 ? cartCount : 3}
-                                </span>
+                                {cartCount > 0 && (
+                                    <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10.5px] font-black rounded-full h-3.5 min-w-3.5 px-0.5 flex items-center justify-center border border-[#042A0F]">
+                                        {cartCount}
+                                    </span>
+                                )}
                             </div>
                             <span className="text-[11px] font-black text-slate-300 mt-1">కార్ట్</span>
                         </button>
@@ -370,9 +376,6 @@ const CategoryProductsPage = () => {
                         value={searchText}
                         onChange={(e) => setSearchText(e.target.value)}
                     />
-                    <button className="w-7 h-7 rounded-full bg-[#A3E635] flex items-center justify-center text-[#042A0F] cursor-pointer hover:opacity-90 active:scale-95 transition-transform border-0 shrink-0 ml-1">
-                        <span className="text-xs">🎤</span>
-                    </button>
                 </div>
             </div>
 
@@ -409,11 +412,15 @@ const CategoryProductsPage = () => {
                                         : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
                                 )}
                             >
-                                <img 
-                                    src={applyCloudinaryTransform(sub.icon)} 
-                                    alt={sub.name} 
-                                    className="w-4 h-4 object-contain"
-                                />
+                                {sub.icon ? (
+                                    <img
+                                        src={applyCloudinaryTransform(sub.icon)}
+                                        alt=""
+                                        className="w-4 h-4 object-contain"
+                                    />
+                                ) : (
+                                    <LayoutGrid size={16} />
+                                )}
                                 <Translated text={sub.name} />
                             </button>
                         );

@@ -377,7 +377,7 @@ const LiveTrackingMap = memo(({
           className="relative z-10 bg-white px-4 py-2 rounded-full border border-[#1a6e2e]/20 flex items-center gap-2">
           <div className="h-2 w-2 bg-[#1a6e2e] rounded-full animate-pulse" />
           <span className="text-xs font-bold text-gray-600 uppercase tracking-wider">
-            {status === "confirmed"
+            {status === "confirmed" || status === "packed"
               ? "Order Confirmed · Assigning Rider"
               : "Order Placed · Finding Rider"}
           </span>
@@ -580,13 +580,6 @@ const LiveTrackingMap = memo(({
       {!riderLocation && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-amber-50 text-amber-900 text-xs px-3 py-2 rounded-lg border border-amber-200">
           Waiting for rider location...
-        </div>
-      )}
-
-      {/* Route cache indicator */}
-      {routePolyline && (
-        <div className="absolute bottom-2 right-2 bg-white px-2 py-1 rounded-md text-[12px] text-slate-600 font-bold border border-slate-200">
-          Route cached • Reduced API cost
         </div>
       )}
     </div>

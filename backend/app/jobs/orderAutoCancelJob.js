@@ -6,6 +6,7 @@ import {
   processDeliveryTimeoutJob,
   processReturnPickupTimeoutJob,
 } from "../services/orderWorkflowService.js";
+import { sellerToNotify } from "../utils/sellerToNotify.js";
 import { compensateOrderCancellation } from "../services/orderCompensation.js";
 import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
@@ -131,7 +132,7 @@ const autoCancelExpiredOrders = async () => {
             orderId: updated.orderId,
             customerId: updated.customer,
             userId: updated.customer,
-            sellerId: updated.seller,
+            sellerId: sellerToNotify(updated),
             customerMessage: "Order cancelled due to payment timeout.",
             sellerMessage: `Order #${updated.orderId} cancelled due to payment timeout.`,
           });

@@ -13,7 +13,6 @@ import {
     Download,
     Building2,
     Info,
-    ArrowRight,
     Search,
     AlertCircle
 } from 'lucide-react';
@@ -125,7 +124,8 @@ const Withdrawals = () => {
         available: Number(data.balances?.availableBalance ?? 0),
         onHold: Number(data.balances?.onHoldBalance ?? 0),
         pending: Math.abs(Number(data.balances?.pendingPayouts ?? 0)),
-        lastWithdrawal: Math.abs(withdrawalHistory[0]?.amount ?? 0),
+        // Only money that was really paid, not a request still waiting.
+        lastWithdrawal: Math.abs(withdrawalHistory.find((t) => t.status === 'Settled')?.amount ?? 0),
     };
 
     return (
@@ -143,7 +143,7 @@ const Withdrawals = () => {
                     </div>
                     <button
                         onClick={() => setIsModalOpen(true)}
-                        className="px-6 py-3 bg-slate-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl active:scale-95 flex items-center gap-2 group"
+                        className="px-6 py-3 bg-slate-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2 group"
                     >
                         <ArrowUpRight className="h-4 w-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                         New Request
@@ -152,15 +152,15 @@ const Withdrawals = () => {
             </BlurFade>
 
             {/* Stats Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
                 {[
                     { label: 'Available Balance', value: `₹${balances.available.toLocaleString()}`, icon: Wallet, color: 'emerald', sub: 'Ready to withdraw' },
                     { label: 'On Hold', value: `₹${balances.onHold.toLocaleString()}`, icon: Clock, color: 'blue', sub: 'Return window open' },
                     { label: 'Withdrawal Pending', value: `₹${balances.pending.toLocaleString()}`, icon: History, color: 'amber', sub: 'Awaiting approval' },
-                    { label: 'Last Withdrawal', value: `₹${balances.lastWithdrawal.toLocaleString()}`, icon: CheckCircle2, color: 'indigo', sub: 'Sent to bank' },
+                    { label: 'Last Withdrawal', value: `₹${balances.lastWithdrawal.toLocaleString()}`, icon: CheckCircle2, color: 'indigo', sub: balances.lastWithdrawal > 0 ? 'Sent to bank' : 'None yet' },
                 ].map((stat, i) => (
                     <BlurFade key={i} delay={0.2 + i * 0.1}>
-                        <Card className="p-6 border-none shadow-sm ring-1 ring-slate-100 hover:ring-brand-200 transition-all bg-white group relative overflow-hidden">
+                        <Card className="h-full p-4 sm:p-6 border-none shadow-sm ring-1 ring-slate-100 hover:ring-brand-200 transition-all bg-white group relative overflow-hidden" contentClassName="p-0 sm:p-5">
                             <div className="relative z-10">
                                 <div className={cn(
                                     "h-10 w-10 rounded-xl flex items-center justify-center mb-4 transition-transform group-hover:scale-110",
@@ -171,10 +171,10 @@ const Withdrawals = () => {
                                 )}>
                                     <stat.icon className="h-5 w-5" />
                                 </div>
-                                <p className="text-xs font-black text-slate-600 uppercase tracking-widest mb-1">{stat.label}</p>
-                                <h3 className="text-3xl font-black text-slate-900 tracking-tight">{stat.value}</h3>
-                                <p className="text-xs font-bold text-slate-600 mt-2 flex items-center gap-1.5 uppercase">
-                                    <span className="w-1 h-3 rounded-full bg-slate-100" />
+                                <p className="text-[11px] sm:text-xs font-black text-slate-600 uppercase sm:tracking-widest leading-tight mb-1">{stat.label}</p>
+                                <h3 className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight break-words">{stat.value}</h3>
+                                <p className="text-xs font-bold text-slate-600 mt-2 flex items-center gap-1.5 leading-tight sm:uppercase">
+                                    <span className="hidden sm:block w-1 h-3 rounded-full bg-slate-100" />
                                     {stat.sub}
                                 </p>
                             </div>
@@ -188,7 +188,7 @@ const Withdrawals = () => {
 
             {/* History Table */}
             <BlurFade delay={0.5}>
-                <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden bg-white rounded-3xl">
+                <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden bg-white rounded-3xl" contentClassName="p-0 sm:p-5">
                     <div className="p-4 sm:p-6 border-b border-slate-50 flex flex-col md:flex-row justify-between items-center gap-3 sm:gap-4">
                         <h2 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
                             <History className="h-5 w-5 text-brand-500" />
@@ -225,7 +225,7 @@ const Withdrawals = () => {
                                 ) : paginatedHistory.map((item, idx) => (
                                     <tr key={item.id || item.ref || item.reference || `wd-${idx}`} className="group hover:bg-slate-50/50 transition-all">
                                         <td className="px-8 py-5">
-                                            <p className="text-sm font-black text-slate-900">{item.id}</p>
+                                            <p className="text-sm font-black text-slate-900 break-all">{item.id}</p>
                                             <p className="text-xs font-bold text-slate-600 mt-0.5 uppercase tracking-tighter">{item.date} • {item.time}</p>
                                         </td>
                                         <td className="px-8 py-5">
@@ -315,10 +315,9 @@ const Withdrawals = () => {
                                     <Building2 className="h-5 w-5 text-brand-400" />
                                 </div>
                                 <div className="flex-1">
-                                    <p className="text-xs font-black text-slate-900 uppercase">HDFC Bank Limited</p>
-                                    <p className="text-[10px] font-bold text-slate-600 uppercase tracking-tighter">Acct Ending in **** 4589</p>
+                                    <p className="text-sm font-black text-slate-900">Your bank account</p>
+                                    <p className="text-xs font-semibold text-slate-600">The Athreya team will confirm the account with you before paying.</p>
                                 </div>
-                                <ArrowRight className="h-4 w-4 text-slate-300" />
                             </div>
                         </div>
                     </div>

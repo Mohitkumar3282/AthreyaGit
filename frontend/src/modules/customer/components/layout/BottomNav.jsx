@@ -1,110 +1,78 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, LayoutGrid, ShoppingBag, User, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useLanguage } from '@core/context/LanguageContext';
+import './BottomNav.css';
+
+const outline = {
+    viewBox: '0 0 24 24', width: 27, height: 27, fill: 'none', stroke: 'currentColor',
+    strokeWidth: 2.3, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+};
+
+const HomeIcon = () => (
+    <svg viewBox="0 0 24 24" width="30" height="28" fill="currentColor" aria-hidden="true">
+        <path d="M11.1 2.3a1.4 1.4 0 0 1 1.8 0l9.4 8.1c.8.7.3 2-.8 2h-1.6v7.8c0 .9-.6 1.5-1.5 1.5h-3.5v-5.5c0-.8-.6-1.4-1.4-1.4h-3c-.8 0-1.4.6-1.4 1.4v5.5H5.6c-.9 0-1.5-.6-1.5-1.5v-7.8H2.5c-1.1 0-1.6-1.3-.8-2z" />
+    </svg>
+);
+const WalletIcon = () => (
+    <svg {...outline}>
+        <path d="M20.5 8.5V6.2a2.7 2.7 0 0 0-2.7-2.7H5a2.7 2.7 0 0 0-2.7 2.7v11.6A2.7 2.7 0 0 0 5 20.5h12.8a2.7 2.7 0 0 0 2.7-2.7v-1.8M2.6 7.7h15.6" />
+        <path d="M21.8 8.7h-4.3a3.5 3.5 0 0 0 0 7h4.3z" />
+        <circle cx="17.7" cy="12.2" r=".5" />
+    </svg>
+);
+const CategoryIcon = () => (
+    <svg {...outline}>
+        {[[3, 3], [14, 3], [3, 14], [14, 14]].map(([x, y]) => (
+            <rect key={`${x}-${y}`} x={x} y={y} width="7.2" height="7.2" rx="2" />
+        ))}
+    </svg>
+);
+const OrdersIcon = () => (
+    <svg {...outline}>
+        <path d="M5.6 8h12.8a1.8 1.8 0 0 1 1.8 1.5l1.5 9.3a2 2 0 0 1-2 2.4H4.3a2 2 0 0 1-2-2.4l1.5-9.3A1.8 1.8 0 0 1 5.6 8z" />
+        <path d="M8.2 10.5V6.4a3.8 3.8 0 0 1 7.6 0v4.1M9.6 13.6c1.3 1.5 3.5 1.5 4.8 0" />
+    </svg>
+);
+const ProfileIcon = () => (
+    <svg {...outline}>
+        <circle cx="12" cy="7" r="4.5" />
+        <path d="M3.5 21.3c0-3.7 3-6.3 8.5-6.3s8.5 2.6 8.5 6.3z" />
+    </svg>
+);
 
 const navItems = [
-    { key: 'home', label: 'Home', teluguLabel: 'హోమ్', icon: Home, path: '/' },
-    { key: 'wallet', label: 'Wallet', teluguLabel: 'వాలెట్', icon: Wallet, path: '/wallet' },
-    { key: 'category', label: 'Category', teluguLabel: 'కేటగిరీలు', icon: LayoutGrid, path: '/categories' },
-    { key: 'orders', label: 'Orders', teluguLabel: 'ఆర్డర్లు', icon: ShoppingBag, path: '/orders' },
-    { key: 'profile', label: 'Profile', teluguLabel: 'ప్రొఫైల్', icon: User, path: '/profile' },
+    { key: 'home', label: 'Home', icon: HomeIcon, path: '/' },
+    { key: 'wallet', label: 'Wallet', icon: WalletIcon, path: '/wallet' },
+    { key: 'category', label: 'Category', icon: CategoryIcon, path: '/categories' },
+    { key: 'orders', label: 'Orders', icon: OrdersIcon, path: '/orders' },
+    { key: 'profile', label: 'Profile', icon: ProfileIcon, path: '/profile' },
 ];
 
 const BottomNav = () => {
-    const location = useLocation();
-    const { isEnglish, t } = useLanguage();
-    const path = location.pathname.replace(/\/$/, '') || '/';
-    const isHome = path === '/';
-    const isCategories = path === '/categories';
-    const isGreenTheme = isHome || isCategories;
+    const { pathname } = useLocation();
+    const { t } = useLanguage();
 
     return (
-        <div 
-            className={cn(
-                "fixed bottom-0 left-0 right-0 z-[500] flex items-center justify-around md:hidden px-4 transition-colors duration-300",
-                isGreenTheme 
-                    ? "bg-[#042A0F] border-t border-[#063A16]/40" 
-                    : "bg-white border-t border-[#1a6e2e]/20"
-            )}
-            style={{
-                height: "calc(65px + env(safe-area-inset-bottom, 0px))",
-                paddingBottom: "env(safe-area-inset-bottom, 0px)"
-            }}
-        >
-            {navItems.map((item) => {
-                const isActive = location.pathname === item.path ||
-                    (item.path !== '/' && location.pathname.startsWith(item.path));
-
-                return (
-                    <Link
-                        key={item.path}
-                        to={item.path}
-                        className="flex-1 flex flex-col items-center justify-center h-full relative group transition-all"
-                    >
-                        {isActive && !isGreenTheme && (
-                            <div className="absolute -inset-y-2 -inset-x-4 bg-[#1a6e2e]/5 rounded-[20px] -z-10 transition-opacity duration-300" />
-                        )}
-
-                        <div className="flex flex-col items-center justify-center relative">
-                            <div
-                                className={cn(
-                                    "transition-transform duration-300",
-                                    isActive ? "-translate-y-0.5 scale-110" : "translate-y-0 scale-100"
-                                )}
-                            >
-                                <item.icon
-                                    size={24}
-                                    strokeWidth={isActive ? 2.5 : 2}
-                                    className={cn(
-                                        "transition-colors duration-300",
-                                        isGreenTheme 
-                                            ? (isActive ? "text-white" : "text-slate-400")
-                                            : (isActive ? "text-[#1a6e2e]" : "text-gray-400")
-                                    )}
-                                />
-                            </div>
-
-                            <div className="flex flex-col items-center mt-1">
-                                <span
-                                    className={cn(
-                                        "text-[12px] font-bold tracking-tight transition-all duration-300 leading-none",
-                                        isGreenTheme
-                                            ? (isActive ? "text-white" : "text-slate-400")
-                                            : (isActive ? "text-[#1a6e2e]" : "text-gray-400")
-                                    )}
-                                >
-                                    {isEnglish ? item.label : t(item.key, item.label)}
-                                </span>
-                                {isGreenTheme && isEnglish && (
-                                    <span
-                                        className={cn(
-                                            "text-[11px] font-medium tracking-tight mt-0.5 leading-none transition-all duration-300",
-                                            isActive ? "text-white" : "text-slate-400"
-                                        )}
-                                    >
-                                        {item.teluguLabel}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Top Accent Line for Active State (white on home/categories, green otherwise) */}
-                        {isActive && (
-                            <div 
-                                className={cn(
-                                    "absolute -top-[1px] w-8 h-[3px] rounded-full transition-opacity duration-300",
-                                    isGreenTheme ? "bg-white" : "bg-[#1a6e2e]"
-                                )} 
-                            />
-                        )}
-                    </Link>
-                );
-            })}
-        </div>
+        <nav className="cbn md:hidden">
+            <div className="cbn-bar">
+                {navItems.map(({ key, label, icon: Icon, path }) => {
+                    const isActive = pathname === path || (path !== '/' && pathname.startsWith(path));
+                    return (
+                        <Link
+                            key={key}
+                            to={path}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={cn('cbn-item', isActive && 'is-active')}
+                        >
+                            <Icon />
+                            <span className="cbn-label">{t(key, label)}</span>
+                        </Link>
+                    );
+                })}
+            </div>
+        </nav>
     );
 };
 
 export default BottomNav;
-

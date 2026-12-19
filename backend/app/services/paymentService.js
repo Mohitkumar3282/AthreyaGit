@@ -3,6 +3,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 
 import Order from "../models/order.js";
+import { sellerToNotify } from "../utils/sellerToNotify.js";
 import CheckoutGroup from "../models/checkoutGroup.js";
 import Payment from "../models/payment.js";
 import PaymentWebhookEvent from "../models/paymentWebhookEvent.js";
@@ -457,7 +458,7 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
         checkoutGroupId: payment.checkoutGroupId,
         customerId: order.customer,
         userId: order.customer,
-        sellerId: order.seller,
+        sellerId: sellerToNotify(order),
         customerMessage: "Order was cancelled because payment failed.",
         sellerMessage: `Order #${order.orderId} was cancelled because payment failed.`,
       });

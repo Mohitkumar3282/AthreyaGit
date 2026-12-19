@@ -7,6 +7,7 @@ import OrderOtp from "../models/orderOtp.js";
 import { WORKFLOW_STATUS } from "../constants/orderWorkflow.js";
 import { distanceMeters } from "../utils/geoUtils.js";
 import { riderSearchRadiusKm } from "./deliveryNearbyService.js";
+import Notification from "../models/notification.js";
 import {
   orderMatchQueryFlexible,
 } from "../utils/orderLookup.js";
@@ -286,10 +287,32 @@ async function resolveNearbySellerIds(deliveryPartner, userId) {
   };
 }
 
-export function filterV2OrdersByRadius(v2Orders, deliveryCoords) {
+/**
+ * Open orders this rider was already alerted about. They stay in the rider's
+ * list whatever the distance: opening the app sends a fresh position, which
+ * must not make the order from the notification disappear.
+ */
+async function fetchAlertedOrderIds(userId) {
+  try {
+    return await Notification.distinct("data.orderId", {
+      recipient: userId,
+      recipientModel: "Delivery",
+      type: "order",
+      createdAt: { $gt: new Date(Date.now() - 60 * 60 * 1000) },
+    });
+  } catch (e) {
+    console.warn("[fetchAlertedOrderIds]", e.message);
+    return [];
+  }
+}
+
+export function filterV2OrdersByRadius(v2Orders, deliveryCoords, alertedOrderIds = []) {
   const [dlng, dlat] = deliveryCoords;
   const riderM = riderSearchRadiusKm() * 1000;
+  const alerted = new Set(alertedOrderIds);
   return v2Orders.filter((order) => {
+    if (alerted.has(order.orderId)) return true;
+
     // Same distances as the alert (deliveryNearbyService), so a rider who
     // got the notification also finds the order in the app.
     const searchR = Math.max(order.deliverySearchMeta?.radiusMeters || 0, riderM);
@@ -378,6 +401,7 @@ export async function fetchAvailableOrdersForDelivery({
     // in DELIVERY_SEARCH until the timeout job retries / cancels them, and
     // must not be offered again (riders kept getting days-old requests).
     const openSearch = { deliverySearchExpiresAt: { $gt: new Date() } };
+    const alertedOrderIds = await fetchAlertedOrderIds(userId);
     const v2OrdersRaw = await Order.find({
       workflowVersion: { $gte: 2 },
       $or: [
@@ -404,6 +428,12 @@ export async function fetchAvailableOrdersForDelivery({
           orderType: "custom_pickup",
           ...openSearch,
         },
+        {
+          deliveryBoy: null,
+          workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+          orderId: { $in: alertedOrderIds },
+          ...openSearch,
+        },
       ],
       skippedBy: { $nin: [userId] },
     })
@@ -416,6 +446,7 @@ export async function fetchAvailableOrdersForDelivery({
     v2Orders = filterV2OrdersByRadius(
       v2OrdersRaw,
       deliveryPartner.location.coordinates,
+      alertedOrderIds,
     );
   }
 

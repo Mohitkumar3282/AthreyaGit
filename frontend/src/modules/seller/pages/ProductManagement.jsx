@@ -543,6 +543,7 @@ const ProductManagement = () => {
               "border-none shadow-sm ring-1 ring-slate-100 p-4 relative overflow-hidden group cursor-pointer",
               filterStatus === stat.status && "ring-2 ring-brand-500",
             )}
+            contentClassName="p-0 sm:p-5"
             onClick={() => setFilterStatus(stat.status)}
           >
             <div className="flex items-center gap-3">
@@ -560,7 +561,7 @@ const ProductManagement = () => {
 
       {/* Toolbox */}
 
-      <Card className="border-none shadow-sm ring-1 ring-slate-100 p-3 bg-white/60 backdrop-blur-xl">
+      <Card className="border-none shadow-sm ring-1 ring-slate-100 p-3 bg-white/60 backdrop-blur-xl" contentClassName="p-0 sm:p-5">
         <div className="flex flex-col lg:flex-row gap-3 items-center">
           <div className="relative flex-1 group w-full">
             <HiOutlineMagnifyingGlass className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-primary transition-all" />
@@ -639,7 +640,7 @@ const ProductManagement = () => {
 
       {/* Product Table */}
 
-      <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden rounded-xl">
+      <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden rounded-xl" contentClassName="p-2 sm:p-5">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -677,7 +678,7 @@ const ProductManagement = () => {
                   className="hover:bg-gray-50/50 transition-colors group border-b border-gray-100 last:border-b-0">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-4">
-                      <div className="h-14 w-14 rounded-lg overflow-hidden bg-slate-100 ring-1 ring-slate-200">
+                      <div className="h-14 w-14 shrink-0 rounded-lg overflow-hidden bg-slate-100 ring-1 ring-slate-200">
                         <img
                           src={
                             p.mainImage ||
@@ -891,7 +892,7 @@ const ProductManagement = () => {
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               className="w-full max-w-5xl relative z-10 bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100vh-2rem)]">
               {/* Modal Header */}
-              <div className="flex items-center justify-between p-6 border-b border-slate-100">
+              <div className="flex items-center justify-between p-4 sm:p-6 border-b border-slate-100">
                 <div className="flex items-center space-x-3">
                   <div className="h-10 w-10 bg-slate-900 text-white rounded-xl flex items-center justify-center">
                     <HiOutlineCube className="h-5 w-5" />
@@ -923,7 +924,7 @@ const ProductManagement = () => {
               <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-hidden">
                 {/* Modal Sidebar Tabs */}
                 <div
-                  className="lg:w-1/4 bg-slate-50/50 border-r border-slate-100 p-4 space-y-1 overflow-y-auto min-h-0"
+                  className="flex shrink-0 gap-1 overflow-x-auto p-2 scrollbar-hide border-b border-slate-100 bg-slate-50/50 lg:block lg:w-1/4 lg:shrink lg:space-y-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-4 lg:min-h-0"
                   onWheel={handleModalScrollWheel}>
                   {[
                     {
@@ -947,7 +948,7 @@ const ProductManagement = () => {
                       key={tab.id}
                       onClick={() => setModalTab(tab.id)}
                       className={cn(
-                        "w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-xs font-bold transition-all text-left",
+                        "w-auto shrink-0 lg:w-full flex items-center gap-2 lg:gap-3 px-3 py-2.5 lg:px-4 lg:py-3 whitespace-nowrap rounded-xl text-xs font-bold transition-all text-left",
                         modalTab === tab.id
                           ? "bg-white text-primary shadow-sm ring-1 ring-slate-100"
                           : "text-slate-600 hover:bg-slate-100",
@@ -957,9 +958,9 @@ const ProductManagement = () => {
                     </button>
                   ))}
 
-                  <div className="pt-8 px-4">
-                    <div className="p-4 bg-brand-50 rounded-2xl border border-brand-100">
-                      <p className="text-[9px] font-bold text-brand-600 uppercase tracking-widest mb-1">
+                  <div className="shrink-0 lg:pt-8 lg:px-4">
+                    <div className="px-3 py-1 lg:p-4 bg-brand-50 rounded-xl lg:rounded-2xl border border-brand-100">
+                      <p className="hidden lg:block text-[9px] font-bold text-brand-600 uppercase tracking-widest mb-1">
                         Status
                       </p>
                       <select
@@ -977,7 +978,7 @@ const ProductManagement = () => {
 
                 {/* Modal Content Area */}
                 <div
-                  className="flex-1 p-8 overflow-y-auto min-h-0 overscroll-contain custom-scrollbar"
+                  className="flex-1 p-4 sm:p-8 overflow-y-auto min-h-0 overscroll-contain custom-scrollbar"
                   onWheel={handleModalScrollWheel}>
                   {modalTab === "general" && (
                     <div className="space-y-6 animate-in fade-in slide-in-from-right-2 duration-300">
@@ -1392,7 +1393,7 @@ const ProductManagement = () => {
       >
         <div className="py-2">
           <div className="flex items-center gap-4 mb-6 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-            <div className="h-16 w-16 bg-white rounded-xl shadow-sm overflow-hidden flex items-center justify-center border border-slate-100">
+            <div className="h-16 w-16 shrink-0 bg-white rounded-xl shadow-sm overflow-hidden flex items-center justify-center border border-slate-100">
               {viewingVariants?.mainImage || viewingVariants?.galleryImages?.[0] || viewingVariants?.image ? (
                 <img src={viewingVariants.mainImage || viewingVariants.galleryImages?.[0] || viewingVariants.image} alt="" className="h-full w-full object-cover" />
               ) : (
@@ -1400,8 +1401,8 @@ const ProductManagement = () => {
               )}
             </div>
             <div>
-              <h3 className="text-lg font-black text-slate-900 leading-tight">{viewingVariants?.name}</h3>
-              <div className="flex items-center gap-2 mt-1">
+              <h3 className="text-base sm:text-lg font-black text-slate-900 leading-tight">{viewingVariants?.name}</h3>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
                 <Badge variant="primary" className="text-[8px] font-bold uppercase tracking-widest px-1.5 py-0.5">{viewingVariants?.categoryId?.name || 'Category'}</Badge>
                 <span className="text-xs font-bold text-slate-600 uppercase tracking-widest">Master SKU: {viewingVariants?.sku || viewingVariants?._id?.slice(-6).toUpperCase() || 'N/A'}</span>
               </div>
@@ -1412,33 +1413,34 @@ const ProductManagement = () => {
             <table className="w-full text-left">
               <thead>
                 <tr className="bg-slate-50/50 border-b border-slate-100">
-                  <th className="px-6 py-4 text-[10px] font-black text-slate-600 uppercase tracking-widest">Variant Specification</th>
-                  <th className="px-6 py-4 text-[10px] font-black text-slate-600 uppercase tracking-widest text-center">Unit Price</th>
-                  <th className="px-6 py-4 text-[10px] font-black text-slate-600 uppercase tracking-widest text-center">Available Stock</th>
-                  <th className="px-6 py-4 text-[10px] font-black text-slate-600 uppercase tracking-widest text-right">Variant SKU</th>
+                  <th className="px-3 sm:px-6 py-4 text-[10px] font-black text-slate-600 uppercase sm:tracking-widest">Variant</th>
+                  <th className="px-2 sm:px-6 py-4 text-[10px] font-black text-slate-600 uppercase sm:tracking-widest text-center">Price</th>
+                  <th className="px-2 sm:px-6 py-4 text-[10px] font-black text-slate-600 uppercase sm:tracking-widest text-center">Stock</th>
+                  <th className="hidden sm:table-cell px-6 py-4 text-[10px] font-black text-slate-600 uppercase tracking-widest text-right">Variant SKU</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {viewingVariants?.variants?.map((v, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/30 transition-all cursor-default">
-                    <td className="px-6 py-4">
+                    <td className="px-3 sm:px-6 py-4">
                       <div className="flex flex-col">
                         <span className="text-xs font-black text-slate-700 group-hover:text-primary transition-colors">{v.name}</span>
-                        <span className="text-[9px] text-slate-600 font-bold uppercase tracking-widest mt-0.5">Variation {idx + 1}</span>
+                        <span className="hidden sm:block text-[9px] text-slate-600 font-bold uppercase tracking-widest mt-0.5">Variation {idx + 1}</span>
+                        {v.sku && <span className="sm:hidden text-[10px] text-slate-600 font-bold break-all mt-0.5">{v.sku}</span>}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-center">
+                    <td className="px-2 sm:px-6 py-4 text-center">
                       <div className="flex flex-col items-center">
                         <span className={cn("text-xs font-bold", v.salePrice > 0 ? "text-slate-600 line-through scale-90" : "text-slate-900")}>₹{v.price}</span>
                         {v.salePrice > 0 && <span className="text-xs font-bold text-brand-600">₹{v.salePrice}</span>}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-center">
-                      <Badge variant={v.stock === 0 ? "rose" : v.stock <= 10 ? "amber" : "emerald"} className="text-[10px] font-black uppercase tracking-widest px-2 shadow-sm">
+                    <td className="px-2 sm:px-6 py-4 text-center">
+                      <Badge variant={v.stock === 0 ? "rose" : v.stock <= 10 ? "amber" : "emerald"} className="text-[10px] font-black uppercase sm:tracking-widest whitespace-nowrap px-2 shadow-sm">
                         {v.stock === 0 ? 'OUT OF STOCK' : `${v.stock} UNITS`}
                       </Badge>
                     </td>
-                    <td className="px-6 py-4 text-right">
+                    <td className="hidden sm:table-cell px-6 py-4 text-right">
                       <span className="text-[10px] font-bold text-slate-600 font-mono tracking-tighter uppercase bg-slate-100 px-2 py-1 rounded-lg">
                         {v.sku || 'N/A'}
                       </span>

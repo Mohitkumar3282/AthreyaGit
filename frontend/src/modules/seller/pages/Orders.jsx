@@ -330,14 +330,14 @@ const Orders = () => {
                             className="flex items-center space-x-1.5 sm:space-x-2 px-3 py-2 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 bg-white hover:bg-slate-50 border-slate-200"
                         >
                             <HiOutlinePrinter className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                            <span className="hidden sm:inline">EXPORT ALL</span>
+                            <span>EXPORT ALL</span>
                         </Button>
                         <ShimmerButton
                             onClick={() => setIsQuickViewModalOpen(true)}
                             className="px-4 py-2 sm:px-6 sm:py-2.5 rounded-lg text-xs sm:text-sm font-bold text-white shadow-xl flex items-center space-x-1.5 sm:space-x-2"
                         >
                             <HiOutlineEye className="h-3.5 w-3.5 sm:h-4 sm:w-4 sm:mr-0" />
-                            <span className="hidden sm:inline">QUICK VIEW</span>
+                            <span>QUICK VIEW</span>
                         </ShimmerButton>
                     </div>
                 </div>
@@ -363,7 +363,7 @@ const Orders = () => {
                                             <stat.icon className="h-5 w-5 sm:h-6 sm:w-6" />
                                         </div>
                                         <div className="min-w-0">
-                                            <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase tracking-widest truncate">{stat.label}</p>
+                                            <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase tracking-wide sm:tracking-widest leading-tight">{stat.label}</p>
                                             <h4 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">{stat.value}</h4>
                                         </div>
                                     </div>
@@ -374,7 +374,7 @@ const Orders = () => {
 
                     {/* Main Content Area */}
                     <BlurFade delay={0.3}>
-                        <Card className="border-none shadow-xl ring-1 ring-slate-100 rounded-lg bg-white overflow-visible">
+                        <Card className="border-none shadow-xl ring-1 ring-slate-100 rounded-lg bg-white overflow-visible" contentClassName="p-0 sm:p-5">
                             {/* Tabs */}
                             <div className="border-b border-slate-100 bg-slate-50/30 overflow-x-auto scrollbar-hide">
                                 <div className="flex px-3 sm:px-6 items-center min-w-max">
@@ -447,7 +447,7 @@ const Orders = () => {
                                         <span className="text-xs font-semibold text-slate-600 hidden sm:inline">
                                             to
                                         </span>
-                                        <div className="w-full sm:w-32 mt-2 sm:mt-0">
+                                        <div className="w-full sm:w-32">
                                             <DatePicker
                                                 value={endDate}
                                                 max={todayStr}
@@ -516,7 +516,7 @@ const Orders = () => {
                                             <div className="flex items-start justify-between gap-3" onClick={() => handleViewDetails(order)}>
                                                 <p className="min-w-0 text-xs font-black text-slate-900 break-all">#{order.id}</p>
                                                 <Badge variant={getStatusColor(order.status)} className="shrink-0 text-[10px] font-black uppercase px-2 py-0">
-                                                    {order.status}
+                                                    {order.status.replaceAll('_', ' ')}
                                                 </Badge>
                                             </div>
                                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-600" onClick={() => handleViewDetails(order)}>
@@ -543,8 +543,8 @@ const Orders = () => {
                                                     <option value="pending">Pending</option>
                                                     <option value="confirmed">Confirmed</option>
                                                     <option value="packed">Packed</option>
-                                                    <option value="out_for_delivery" disabled>Out for delivery (rider)</option>
-                                                    <option value="delivered" disabled>Delivered (rider + OTP)</option>
+                                                    <option value="out_for_delivery" disabled>Out for delivery</option>
+                                                    <option value="delivered" disabled>Delivered</option>
                                                     <option value="cancelled">Cancelled</option>
                                                 </select>
                                                 <button
@@ -837,11 +837,11 @@ const Orders = () => {
                                         ) : (
                                             <>
                                                 <h4 className="text-xs font-black text-slate-600 uppercase tracking-widest mb-3 sm:mb-4">Items Ordered ({selectedOrder.items.length})</h4>
-                                                <div className="space-y-3 max-h-52 sm:max-h-64 overflow-y-auto pr-1">
+                                                <div className="space-y-3 sm:max-h-64 sm:overflow-y-auto pr-1">
                                                     {selectedOrder.items.map((item, idx) => (
                                                         <div key={idx} className="flex items-center justify-between p-3 bg-white ring-1 ring-slate-100 rounded-2xl group hover:shadow-md transition-all">
                                                             <div className="flex items-center gap-4">
-                                                                <div className="h-12 w-12 rounded-xl overflow-hidden bg-slate-50 ring-1 ring-slate-200">
+                                                                <div className="h-12 w-12 shrink-0 rounded-xl overflow-hidden bg-slate-50 ring-1 ring-slate-200">
                                                                     <img src={item.image} alt={item.name} className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-500" />
                                                                 </div>
                                                                 <div>

@@ -77,7 +77,6 @@ const CustomerLayoutWrapper = () => {
                 <CartProvider>
                     <CartAnimationProvider>
                         <ProductDetailProvider>
-                            <ScrollToTop />
                             <CustomerLayout>
                                 <ServiceAreaGate>
                                     <Suspense fallback={<div className="flex h-screen items-center justify-center font-outfit">Loading...</div>}>
@@ -100,9 +99,12 @@ const AppRouter = () => {
             // Suspense boundary for the lazy auth pages and role modules below,
             // so a chunk fetch shows the loader instead of blanking the tree.
             element: (
-                <Suspense fallback={<Loader fullScreen />}>
-                    <Outlet />
-                </Suspense>
+                <>
+                    <ScrollToTop />
+                    <Suspense fallback={<Loader fullScreen />}>
+                        <Outlet />
+                    </Suspense>
+                </>
             ),
             errorElement: <RootErrorBoundary />,
             children: [

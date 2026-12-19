@@ -182,7 +182,7 @@ const StockManagement = () => {
                 {/* Header */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
+                        <h1 className="text-2xl font-black text-slate-900 flex flex-wrap items-center gap-2">
                             Stock Management
                             <Badge variant="warning" className="text-[9px] px-1.5 py-0 font-bold tracking-wider uppercase bg-amber-100 text-amber-700">
                                 Inventory Control
@@ -222,7 +222,7 @@ const StockManagement = () => {
                     </div>
 
                     <BlurFade delay={0.3}>
-                        <Card className="border-none shadow-xl shadow-slate-200/50 overflow-hidden rounded-3xl">
+                        <Card className="border-none shadow-xl shadow-slate-200/50 overflow-hidden rounded-3xl" contentClassName="p-0 sm:p-5">
                             {/* Toolbox */}
                             <div className="p-4 border-b border-slate-50 flex flex-col md:flex-row gap-4 items-center justify-between bg-slate-50/30">
                                 <div className="flex flex-col md:flex-row gap-3 items-center w-full">
@@ -302,7 +302,7 @@ const StockManagement = () => {
                                                         >
                                                             <td className="px-6 py-5">
                                                                 <div className="flex items-center gap-4 group">
-                                                                    <div className="h-12 w-12 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600 group-hover:scale-105 transition-transform overflow-hidden">
+                                                                    <div className="h-12 w-12 shrink-0 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600 group-hover:scale-105 transition-transform overflow-hidden">
                                                                         {item.mainImage ? (
                                                                             <img src={item.mainImage} alt={item.name} className="h-full w-full object-cover" />
                                                                         ) : (
@@ -385,7 +385,7 @@ const StockManagement = () => {
             ) : (
                 /* History View */
                 <BlurFade delay={0.2}>
-                    <Card className="border-none shadow-xl shadow-slate-200/50 rounded-3xl p-0 overflow-hidden">
+                    <Card className="border-none shadow-xl shadow-slate-200/50 rounded-3xl p-0 overflow-hidden" contentClassName="p-0 sm:p-5">
                         <div className="p-6 border-b border-slate-50 flex items-center justify-between bg-slate-50/20">
                             <div>
                                 <h3 className="text-base font-black text-slate-900">Inventory Movement Log</h3>
@@ -471,9 +471,9 @@ const StockManagement = () => {
                                 </button>
                             </div>
 
-                            <div className="p-8 space-y-6">
+                            <div className="p-5 sm:p-8 space-y-6">
                                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center gap-4">
-                                    <div className="h-12 w-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 overflow-hidden">
+                                    <div className="h-12 w-12 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 overflow-hidden">
                                         {selectedItem.mainImage ? (
                                             <img src={selectedItem.mainImage} alt="" className="h-full w-full object-cover" />
                                         ) : <HiOutlineCube className="h-6 w-6" />}

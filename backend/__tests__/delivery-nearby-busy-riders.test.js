@@ -93,4 +93,26 @@ describe("which riders are alerted about a new order", () => {
     await nearPickup({ lat: 17.25, lng: 80.15 }, { orderId: "H1", radiusMeters: 5000 });
     expect(alerted.at(-1)?.deliveryIds).toEqual([id(1)]);
   });
+
+  // 0.0915 deg is 10.17 km: the rider's app was closed at home overnight, the
+  // rider stood at the pickup, and the first alert came a minute late.
+  test("a rider whose saved position is old is alerted on the first try, not only when the area widens", async () => {
+    riders = [
+      rider(1, { lat: 17.25 + 0.0915, minutesAgo: 10 * 60 }),
+      rider(2, { lat: 17.25 + 0.0915 }),
+      rider(3, { lat: 17.25 + 0.27, minutesAgo: 10 * 60 }), // 30 km: too far
+    ];
+    await nearPickup({ lat: 17.25, lng: 80.15 }, { orderId: "H2", radiusMeters: 10000 });
+    expect(alerted.at(-1)?.deliveryIds).toEqual([id(1)]);
+    expect(await nearShop("seller")).toEqual([id(1)]);
+  });
+
+  test("the database search reaches far enough to find those riders", async () => {
+    const { default: Delivery } = await import("../app/models/delivery.js");
+    Delivery.find.mockClear();
+    await near(17.25, 80.15, 10);
+    expect(Delivery.find.mock.calls[0][0].location.$near.$maxDistance).toBe(22500);
+    await near(17.25, 80.15, 40);
+    expect(Delivery.find.mock.calls.at(-2)[0].location.$near.$maxDistance).toBe(40000);
+  });
 });

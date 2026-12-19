@@ -288,7 +288,7 @@ const ProductCard = React.memo(
             </div>
           </div>
 
-          <div className={cn(compact ? "h-8" : "h-8 sm:h-9")}>
+          <div className={cn("mb-1", compact ? "min-h-8" : "min-h-8 sm:min-h-9")}>
             <Translated
               as="h4"
               text={product.name}

@@ -59,6 +59,23 @@ export function riderSearchRadiusKm() {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
+/**
+ * A phone stops reporting its position when the rider closes the app, so an
+ * old position only tells roughly where the rider is. Such riders are matched
+ * within this many km from the first alert on. It equals what the last search
+ * round reaches (10 km, 15 km, 22.5 km): they used to be alerted only then,
+ * 1-2 minutes after the order.
+ */
+function oldPositionRadiusKm() {
+  const n = Number(process.env.DELIVERY_OLD_POSITION_RADIUS_KM || 22.5);
+  return Number.isFinite(n) && n > 0 ? n : 22.5;
+}
+
+/** How far to look in the database; `filterByHaversine` then decides per rider. */
+function widestSearchM(maxDistanceM) {
+  return Math.max(maxDistanceM, oldPositionRadiusKm() * 1000);
+}
+
 function isRiderLive(lastLocationAt) {
   const at = lastLocationAt ? new Date(lastLocationAt).getTime() : NaN;
   return Number.isFinite(at) && Date.now() - at <= RIDER_LIVE_MINUTES() * 60 * 1000;
@@ -84,7 +101,10 @@ function buildDeliveryFilter() {
   return q;
 }
 
-/** Same candidates, now paired with their real (Haversine) distance in meters. */
+/**
+ * Candidates in range, paired with their real (Haversine) distance in meters.
+ * Riders whose position is old get the wider range (see oldPositionRadiusKm).
+ */
 function filterByHaversine(candidates, lat, lng, maxDistanceM) {
   const out = [];
   for (const d of candidates) {
@@ -94,12 +114,9 @@ function filterByHaversine(candidates, lat, lng, maxDistanceM) {
     if (!Number.isFinite(dlat) || !Number.isFinite(dlng)) continue;
     if (Math.abs(dlat) < 1e-5 && Math.abs(dlng) < 1e-5) continue;
     const distanceM = distanceMeters(dlat, dlng, lat, lng);
-    if (distanceM <= maxDistanceM) {
-      out.push({
-        id: d._id.toString(),
-        distanceM,
-        isLive: isRiderLive(d.lastLocationAt),
-      });
+    const isLive = isRiderLive(d.lastLocationAt);
+    if (distanceM <= (isLive ? maxDistanceM : widestSearchM(maxDistanceM))) {
+      out.push({ id: d._id.toString(), distanceM, isLive });
     }
   }
   return out;
@@ -204,7 +221,7 @@ export async function getDeliveryPartnerIdsWithinSellerRadius(sellerId, { exclud
       location: {
         $near: {
           $geometry: { type: "Point", coordinates: [lng, lat] },
-          $maxDistance: maxDistanceM,
+          $maxDistance: widestSearchM(maxDistanceM),
         },
       },
     })
@@ -260,7 +277,7 @@ export async function getDeliveryPartnerIdsWithinRadius(lat, lng, radiusKm = 5, 
       location: {
         $near: {
           $geometry: { type: "Point", coordinates: [lng, lat] },
-          $maxDistance: maxDistanceM,
+          $maxDistance: widestSearchM(maxDistanceM),
         },
       },
     })

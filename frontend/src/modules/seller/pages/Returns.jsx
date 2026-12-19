@@ -305,7 +305,7 @@ const Returns = () => {
                                                     <HiOutlineInboxStack className="h-5 w-5 sm:h-6 sm:w-6" />
                                                 </div>
                                                 <div className="min-w-0">
-                                                    <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase tracking-widest truncate">
+                                                    <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase tracking-normal sm:tracking-widest leading-tight">
                                                         {label}
                                                     </p>
                                                     <h4 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
@@ -321,7 +321,7 @@ const Returns = () => {
                     </div>
 
                     <BlurFade delay={0.2}>
-                        <Card className="border-none shadow-xl ring-1 ring-slate-100 rounded-lg bg-white overflow-hidden">
+                        <Card className="border-none shadow-xl ring-1 ring-slate-100 rounded-lg bg-white overflow-hidden" contentClassName="p-0 sm:p-5">
                             <div className="border-b border-slate-100 bg-slate-50/30 overflow-x-auto scrollbar-hide">
                                 <div className="flex px-3 sm:px-6 items-center min-w-max">
                                     {tabs.map((tab) => (
@@ -371,7 +371,7 @@ const Returns = () => {
                                                     className="min-w-0 flex-1 cursor-pointer"
                                                     onClick={() => openDetails(ret)}
                                                 >
-                                                    <p className="text-xs font-black text-slate-900 truncate">
+                                                    <p className="text-xs font-black text-slate-900 break-all">
                                                         #{ret.order_id?.orderId || ret.orderId}
                                                     </p>
                                                     <p className="text-xs font-semibold text-slate-600 mt-0.5 flex items-center gap-1">

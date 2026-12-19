@@ -34,6 +34,26 @@ const OtpInput = ({ orderId, isReturn = false, isReturnDrop = false, isPickup = 
     }
   }, []);
 
+  // The phone keyboard opens after the box is focused and used to cover it.
+  // Bring the boxes back into view once the visible area has shrunk.
+  const boxesRef = useRef(null);
+  useEffect(() => {
+    const showBoxes = () => {
+      if (boxesRef.current?.contains(document.activeElement)) {
+        boxesRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+    };
+    const timer = setTimeout(showBoxes, 400);
+    const viewport = window.visualViewport;
+    window.addEventListener("resize", showBoxes);
+    viewport?.addEventListener("resize", showBoxes);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", showBoxes);
+      viewport?.removeEventListener("resize", showBoxes);
+    };
+  }, []);
+
   // Reset component when orderId changes
   useEffect(() => {
     setOtp(["", "", "", ""]);
@@ -262,7 +282,7 @@ const OtpInput = ({ orderId, isReturn = false, isReturnDrop = false, isPickup = 
       </div>
 
       {/* OTP Input Fields */}
-      <div className="flex justify-center gap-3">
+      <div ref={boxesRef} className="flex justify-center gap-3">
         {otp.map((digit, index) => (
           <input
             key={index}

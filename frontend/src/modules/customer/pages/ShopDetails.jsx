@@ -3,8 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   ChevronLeft, Search, Star, Clock, MapPin, Phone, AlertCircle,
   HelpCircle, ShieldCheck, CheckCircle, Sparkles, Tag, ShoppingCart,
-  Info, ChevronRight, SlidersHorizontal, ChevronDown, X
-} from "lucide-react";
+  Info, ChevronRight, SlidersHorizontal, ChevronDown, X, LayoutGrid } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { customerApi } from "../services/customerApi";
 import ProductCard from "../components/shared/ProductCard";
@@ -20,7 +19,6 @@ const SHOP_CATEGORIES = [
 ];
 
 const CATEGORY_ICONS = {
-  "All": "https://cdn-icons-png.flaticon.com/128/9716/9716843.png",
   "Groceries": "https://cdn-icons-png.flaticon.com/128/3724/3724720.png",
   "Fruits & Vegetables": "https://cdn-icons-png.flaticon.com/128/2329/2329903.png",
   "Dairy & Milk": "https://cdn-icons-png.flaticon.com/128/3058/3058995.png",
@@ -215,14 +213,6 @@ const ShopDetails = () => {
     if (gallery.storeFrontImage) list.push(gallery.storeFrontImage);
     if (gallery.storeInteriorImages?.length) list.push(...gallery.storeInteriorImages);
     if (gallery.shopGallery?.length) list.push(...gallery.shopGallery);
-    // If no images are available, use fallbacks
-    if (!list.length) {
-      list.push(
-        "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&q=80&w=600",
-        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=600",
-        "https://images.unsplash.com/photo-1534723452862-4c874018d66d?auto=format&fit=crop&q=80&w=600"
-      );
-    }
     return list;
   }, [gallery]);
 
@@ -441,7 +431,7 @@ const ShopDetails = () => {
           {/* Scrollable Quick Category Pills */}
           {SHOP_CATEGORIES.map(cat => {
             const isCatActive = selectedCategory === cat;
-            const icon = CATEGORY_ICONS[cat] || "https://cdn-icons-png.flaticon.com/128/9716/9716843.png";
+            const icon = CATEGORY_ICONS[cat];
             return (
               <button
                 key={cat}
@@ -452,7 +442,11 @@ const ShopDetails = () => {
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
-                <img src={icon} alt={cat} className="w-4 h-4 object-contain shrink-0" />
+                {icon ? (
+                  <img src={icon} alt="" className="w-4 h-4 object-contain shrink-0" />
+                ) : (
+                  <LayoutGrid size={16} className="shrink-0" />
+                )}
                 {cat}
               </button>
             );
@@ -511,94 +505,98 @@ const ShopDetails = () => {
         </div>
 
         {/* 6. Shop Gallery Section */}
-        <div className="mt-12">
-          <h2 className="text-base md:text-lg font-black text-slate-800 tracking-tight uppercase mb-4 flex items-center gap-1.5">
-            📸 Shop Gallery
-          </h2>
+        {allGalleryImages.length > 0 && (
+          <div className="mt-12">
+            <h2 className="text-base md:text-lg font-black text-slate-800 tracking-tight uppercase mb-4 flex items-center gap-1.5">
+              📸 Shop Gallery
+            </h2>
           
-          <div className="relative w-full aspect-[4/3] md:aspect-[21/9] rounded-3xl overflow-hidden border border-[#1a6e2e]/20 bg-slate-50 group">
-            {allGalleryImages.map((img, idx) => (
-              <div
-                key={idx}
-                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
-                  idx === gallerySlideIndex ? "opacity-100" : "opacity-0 pointer-events-none"
-                }`}
-              >
-                <img
-                  src={applyCloudinaryTransform(img, "f_auto,q_auto,w_1200,h_600,c_fill")}
-                  alt={`Gallery Image ${idx + 1}`}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            ))}
-            
-            {/* Prev/Next Navigation Buttons */}
-            {allGalleryImages.length > 1 && (
-              <>
-                <button
-                  onClick={() => setGallerySlideIndex((prev) => (prev === 0 ? allGalleryImages.length - 1 : prev - 1))}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white border border-[#1a6e2e]/20 flex items-center justify-center text-slate-850 hover:text-[#1a6e2e] transition-all active:scale-90 opacity-0 group-hover:opacity-100 z-10"
+            <div className="relative w-full aspect-[4/3] md:aspect-[21/9] rounded-3xl overflow-hidden border border-[#1a6e2e]/20 bg-slate-50 group">
+              {allGalleryImages.map((img, idx) => (
+                <div
+                  key={idx}
+                  className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
+                    idx === gallerySlideIndex ? "opacity-100" : "opacity-0 pointer-events-none"
+                  }`}
                 >
-                  <ChevronLeft size={20} />
-                </button>
-                <button
-                  onClick={() => setGallerySlideIndex((prev) => (prev + 1) % allGalleryImages.length)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white border border-[#1a6e2e]/20 flex items-center justify-center text-slate-850 hover:text-[#1a6e2e] transition-all active:scale-90 opacity-0 group-hover:opacity-100 z-10"
-                >
-                  <ChevronRight size={20} />
-                </button>
-              </>
-            )}
-
-            {/* Slider Dots */}
-            {allGalleryImages.length > 1 && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-1.5 bg-black/25  px-2.5 py-1.5 rounded-full z-10">
-                {allGalleryImages.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setGallerySlideIndex(idx)}
-                    className={`w-1.5 h-1.5 rounded-full transition-all ${
-                      idx === gallerySlideIndex ? "bg-white scale-125" : "bg-white/40 hover:bg-white/60"
-                    }`}
+                  <img
+                    src={applyCloudinaryTransform(img, "f_auto,q_auto,w_1200,h_600,c_fill")}
+                    alt={`Gallery Image ${idx + 1}`}
+                    className="w-full h-full object-cover"
                   />
-                ))}
-              </div>
-            )}
+                </div>
+              ))}
+            
+              {/* Prev/Next Navigation Buttons */}
+              {allGalleryImages.length > 1 && (
+                <>
+                  <button
+                    onClick={() => setGallerySlideIndex((prev) => (prev === 0 ? allGalleryImages.length - 1 : prev - 1))}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white border border-[#1a6e2e]/20 flex items-center justify-center text-slate-850 hover:text-[#1a6e2e] transition-all active:scale-90 opacity-0 group-hover:opacity-100 z-10"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    onClick={() => setGallerySlideIndex((prev) => (prev + 1) % allGalleryImages.length)}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white border border-[#1a6e2e]/20 flex items-center justify-center text-slate-850 hover:text-[#1a6e2e] transition-all active:scale-90 opacity-0 group-hover:opacity-100 z-10"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                </>
+              )}
+
+              {/* Slider Dots */}
+              {allGalleryImages.length > 1 && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-1.5 bg-black/25  px-2.5 py-1.5 rounded-full z-10">
+                  {allGalleryImages.map((_, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setGallerySlideIndex(idx)}
+                      className={`w-1.5 h-1.5 rounded-full transition-all ${
+                        idx === gallerySlideIndex ? "bg-white scale-125" : "bg-white/40 hover:bg-white/60"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 7. Reviews Section */}
-        <div className="mt-12 bg-white rounded-3xl p-6 border border-[#1a6e2e]/20">
-          <h2 className="text-base md:text-lg font-black text-slate-800 tracking-tight uppercase mb-6 flex items-center gap-1.5">
-            ⭐ Customer Reviews
-          </h2>
+        {reviews.length > 0 && (
+          <div className="mt-12 bg-white rounded-3xl p-6 border border-[#1a6e2e]/20">
+            <h2 className="text-base md:text-lg font-black text-slate-800 tracking-tight uppercase mb-6 flex items-center gap-1.5">
+              ⭐ Customer Reviews
+            </h2>
           
-          <div className="divide-y divide-slate-100">
-            {reviews.map((r) => (
-              <div key={r._id} className="py-4 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-full bg-slate-100 border border-[#1a6e2e]/20 flex items-center justify-center text-xs font-black text-[#1a6e2e] overflow-hidden">
-                      {r.userId?.profileImage ? (
-                        <img src={r.userId.profileImage} alt={r.userId.name} className="h-full w-full object-cover" />
-                      ) : (
-                        getInitials(r.userId?.name || "Customer")
-                      )}
+            <div className="divide-y divide-slate-100">
+              {reviews.map((r) => (
+                <div key={r._id} className="py-4 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="h-8 w-8 rounded-full bg-slate-100 border border-[#1a6e2e]/20 flex items-center justify-center text-xs font-black text-[#1a6e2e] overflow-hidden">
+                        {r.userId?.profileImage ? (
+                          <img src={r.userId.profileImage} alt={r.userId.name} className="h-full w-full object-cover" />
+                        ) : (
+                          getInitials(r.userId?.name || "Customer")
+                        )}
+                      </div>
+                      <span className="font-bold text-slate-800 text-sm">{r.userId?.name || "Verified Customer"}</span>
                     </div>
-                    <span className="font-bold text-slate-800 text-sm">{r.userId?.name || "Verified Customer"}</span>
+                    <div className="flex items-center gap-0.5 text-amber-500 text-xs font-extrabold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
+                      ⭐ {r.rating}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-0.5 text-amber-500 text-xs font-extrabold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
-                    ⭐ {r.rating}
-                  </div>
+                  <p className="text-slate-600 text-xs md:text-sm font-medium leading-relaxed mb-1">{r.comment}</p>
+                  <span className="text-[12px] text-slate-400 font-semibold">
+                    {new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </span>
                 </div>
-                <p className="text-slate-600 text-xs md:text-sm font-medium leading-relaxed mb-1">{r.comment}</p>
-                <span className="text-[12px] text-slate-400 font-semibold">
-                  {new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 8. Similar Shops Section */}
         {similarShops.length > 0 && (

@@ -222,16 +222,17 @@ const Topbar = ({ onMenuClick }) => {
                 ? "fixed top-0 left-0 right-0 z-[200] h-14 px-4 md:sticky md:top-0 md:h-16 md:px-6"
                 : "fixed top-0 left-72 right-0 h-16 px-6 z-40"
         )}>
-            <div className="flex items-center flex-1 mr-4 overflow-hidden">
+            <div className="flex items-center shrink-0 md:shrink md:flex-1 md:mr-4 md:overflow-hidden">
                 <button
                     onClick={onMenuClick}
-                    className="p-2.5 mr-3 bg-gray-100/80 hover:bg-white rounded-xl text-gray-600 hover:text-primary transition-all duration-300 md:hidden border border-transparent hover:border-primary/20 shadow-sm"
+                    aria-label="Open menu"
+                    className="p-2.5 mr-3 shrink-0 bg-gray-100/80 hover:bg-white rounded-xl text-gray-600 hover:text-primary transition-all duration-300 md:hidden border border-transparent hover:border-primary/20 shadow-sm"
                 >
                     <HiOutlineMenu className="h-5 w-5" />
                 </button>
 
                 {/* Mobile Logo */}
-                <div className="flex items-center space-x-2 mr-4 md:hidden">
+                <div className="hidden min-[360px]:flex items-center space-x-2 md:hidden">
                     {logoUrl ? (
                         <div className="h-8 w-8 rounded-lg overflow-hidden shadow-md shadow-primary/10 border border-gray-100">
                             <img 
@@ -260,19 +261,21 @@ const Topbar = ({ onMenuClick }) => {
                 </form>
             </div>
 
-            <div className="flex items-center space-x-4">
+            <div className="flex items-center min-w-0 space-x-1.5 sm:space-x-4">
                 {isSeller && !isShopOpenLoading && (
-                    <div className="hidden sm:flex items-center space-x-2 mr-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-gray-100">
-                        <span className={cn("h-2.5 w-2.5 rounded-full", isShopOpen ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse" : "bg-gray-300")}></span>
+                    <div className="flex shrink-0 flex-col-reverse sm:flex-row items-center gap-0.5 sm:gap-2 sm:mr-2 sm:bg-white sm:px-3 sm:py-1.5 sm:rounded-full sm:shadow-sm sm:border sm:border-gray-100">
+                        <span className={cn("hidden sm:block h-2.5 w-2.5 rounded-full", isShopOpen ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse" : "bg-gray-300")}></span>
                         <span
-                            className="text-xs font-bold text-gray-700"
+                            className="text-[10px] leading-none sm:text-xs font-bold text-gray-700"
                             title={!isAdminActive ? "Admin has not activated your shop yet, so customers can't see it." : undefined}
                         >
-                            {isShopOpen ? (isAdminActive ? 'Online' : 'Online · not active') : 'Offline'}
+                            {isShopOpen ? 'Online' : 'Offline'}
+                            {isShopOpen && !isAdminActive && <span className="hidden sm:inline"> · not active</span>}
                         </span>
                         <button 
                             onClick={handleToggleShopStatus}
-                            className={cn("ml-2 relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1", isShopOpen ? "bg-green-500" : "bg-gray-300")}
+                            aria-label="Shop Online / Offline"
+                            className={cn("relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1", isShopOpen ? "bg-green-500" : "bg-gray-300")}
                         >
                             <span className={cn("inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform", isShopOpen ? "translate-x-4.5" : "translate-x-1")} />
                         </button>
@@ -324,7 +327,7 @@ const Topbar = ({ onMenuClick }) => {
                     </AnimatePresence>
                 </div>
 
-                <div className="h-8 w-px bg-gray-100 mx-1"></div>
+                <div className="hidden sm:block h-8 w-px bg-gray-100 mx-1"></div>
                 <button
                     onClick={() => {
                         if (location.pathname.startsWith('/admin')) {
@@ -337,19 +340,20 @@ const Topbar = ({ onMenuClick }) => {
                             navigate('/profile');
                         }
                     }}
-                    className="flex items-center space-x-2.5 p-1 pr-3 hover:bg-gray-50 rounded-xl transition-all duration-300 group ring-1 ring-transparent hover:ring-gray-100 shadow-sm hover:shadow-md"
+                    className="flex items-center min-w-0 space-x-2.5 p-1 sm:pr-3 hover:bg-gray-50 rounded-xl transition-all duration-300 group ring-1 ring-transparent hover:ring-gray-100 shadow-sm hover:shadow-md"
                 >
-                    <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-xs shadow-md group-hover:scale-105 transition-transform">
+                    <div className="h-8 w-8 shrink-0 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-xs shadow-md group-hover:scale-105 transition-transform">
                         {user?.name?.[0] || 'A'}
                     </div>
-                    <div>
-                        <p className="text-xs font-bold text-gray-900 leading-tight">{user?.name || 'Demo User'}</p>
+                    <div className="hidden sm:block min-w-0 text-left">
+                        <p className="max-w-40 truncate text-xs font-bold text-gray-900 leading-tight">{user?.name || 'Demo User'}</p>
                         <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">{user?.role || 'Member'}</p>
                     </div>
                 </button>
                 <button
                     onClick={handleLogout}
-                    className="flex items-center space-x-1.5 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all duration-300 font-bold text-xs shadow-sm hover:shadow-rose-100/50"
+                    aria-label="Sign out"
+                    className="flex shrink-0 items-center space-x-1.5 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all duration-300 font-bold text-xs shadow-sm hover:shadow-rose-100/50"
                 >
                     <HiOutlineLogout className="h-4 w-4" />
                     <span className="hidden lg:block">Sign Out</span>

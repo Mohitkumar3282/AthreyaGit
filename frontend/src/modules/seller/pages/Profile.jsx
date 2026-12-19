@@ -496,10 +496,10 @@ const SellerProfile = () => {
                     <div className="w-full pl-14 pr-6 py-4 bg-slate-50 rounded-lg text-sm font-bold text-slate-700">
                       {formData.storeTimings || "Not set"}
                     </div>
-                    <p className="mt-2 ml-1 text-[11px] font-semibold text-slate-500">
-                      Set by Athreya admin. Your shop opens and closes automatically - you don't need to change anything.
-                    </p>
                   </div>
+                  <p className="ml-1 text-[11px] font-semibold text-slate-500">
+                    Set by Athreya admin. Your shop opens and closes automatically - you don't need to change anything.
+                  </p>
                 </div>
               </div>
 

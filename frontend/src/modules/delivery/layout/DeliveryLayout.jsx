@@ -32,6 +32,8 @@ import {
   toLatLng,
   tripEstimate,
 } from "@/shared/utils/eta";
+import { startRiderLocationHeartbeat } from "../utils/riderLocationHeartbeat";
+import appZetoBridge from "@/lib/appZetoBridge";
 import { createSocketTokenReader } from "@core/utils/authStorage";
 import { STORAGE_KEYS } from "@core/utils/storage";
 import { useLanguage } from "@core/context/LanguageContext";
@@ -262,6 +264,8 @@ const DeliveryLayout = () => {
     location.pathname.includes(route),
   );
 
+  const shouldShowLanguageButton = /^\/delivery\/(dashboard|profile)\/?$/.test(location.pathname);
+
   const fetchAvailableOrders = useCallback(async () => {
     if (availableOrdersRequestRef.current.inFlight) return null;
     availableOrdersRequestRef.current.inFlight = true;
@@ -467,89 +471,19 @@ const DeliveryLayout = () => {
     fetchAvailableOrders,
   ]);
 
-  // Background location heartbeat while the rider is online.
-  //
-  // Seller service-radius matching depends on the latest rider coords on
-  // the server. A one-shot `getCurrentPosition` at go-online time goes
-  // stale the moment the rider moves, so we run a `watchPosition` here
-  // and post a heartbeat at most once every 30s. (The richer/faster
-  // ~5s `watchPosition` inside `DeliveryTrackingMap` stays as-is for
-  // active deliveries; both can coexist — each has its own POST throttle
-  // and the backend further throttles via `shouldThrottle`.)
-  //
-  // Guards:
-  //   - online required (cleanup aborts in-flight POST when toggled off)
-  //   - tab hidden → keep updating the local cache so the next route
-  //     fetch / map mount uses fresh coords, but skip the network POST
-  //     to save battery; resumes on next visible fix.
+  // Location heartbeat while the rider is online: new orders are offered by
+  // distance, so the server needs a fresh position (see the helper).
   useEffect(() => {
-    if (
-      !user?.isOnline ||
-      typeof navigator === "undefined" ||
-      !navigator.geolocation
-    ) {
-      if (locationRequestRef.current.controller) {
-        locationRequestRef.current.controller.abort();
-      }
-      return undefined;
-    }
-
-    // The server also forwards this heartbeat to the customer's live map for
-    // the rider's active orders, so keep it reasonably frequent.
-    const HEARTBEAT_MS = 15000;
-    // Cell-tower fixes (often 1-3 km off) must not overwrite a recent GPS fix.
-    const COARSE_ACCURACY_M = 500;
-    const GOOD_FIX_TRUST_MS = 60000;
-    let lastPostAt = 0;
-    let lastGoodAt = 0;
-
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        const accuracy = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null;
-        const now = Date.now();
-        if (accuracy != null && accuracy > COARSE_ACCURACY_M) {
-          if (now - lastGoodAt < GOOD_FIX_TRUST_MS) return;
-        } else {
-          lastGoodAt = now;
-        }
-
-        // Always refresh the local cache so the map / route fetch always
-        // has the freshest coords when they mount.
-        saveDeliveryPartnerLocation(lat, lng, accuracy);
-
-        if (
-          typeof document !== "undefined" &&
-          document.visibilityState === "hidden"
-        ) {
-          return;
-        }
-
-        if (now - lastPostAt < HEARTBEAT_MS) return;
-        lastPostAt = now;
-        postLocationOnce(lat, lng, accuracy);
-      },
-      () => {
-        /* permission denied / position unavailable — silently ignore;
-           the rider just won't receive proximity matches until they
-           grant location or move into a covered area. */
-      },
-      // High accuracy (GPS). Low accuracy returned network fixes that were
-      // hundreds of metres to kilometres off, and since this cache feeds the
-      // tracking map and the "arrived at store" check, riders and customers
-      // saw the bike in the wrong place.
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 },
-    );
-
+    if (!user?.isOnline || typeof navigator === "undefined") return undefined;
+    const stop = startRiderLocationHeartbeat({
+      geo: navigator.geolocation,
+      askNative: appZetoBridge.isFlutterApp() ? () => appZetoBridge.getLocation() : null,
+      save: saveDeliveryPartnerLocation,
+      post: postLocationOnce,
+    });
     return () => {
-      if (watchId !== null && navigator.geolocation?.clearWatch) {
-        navigator.geolocation.clearWatch(watchId);
-      }
-      if (locationRequestRef.current.controller) {
-        locationRequestRef.current.controller.abort();
-      }
+      stop();
+      locationRequestRef.current.controller?.abort();
     };
   }, [user?.isOnline, postLocationOnce]);
 
@@ -1192,8 +1126,10 @@ const DeliveryLayout = () => {
           document.body,
         )}
 
-      {shouldShowBottomNav && (
-        <div className="fixed top-3 right-3 z-[300]">
+      {/* Only on the two main pages, and it scrolls away with them: on other
+          pages it covered their own header buttons. It is also in Settings. */}
+      {shouldShowLanguageButton && (
+        <div className="absolute top-3 right-3 z-40">
           <LanguagePicker
             renderTrigger={({ toggle }) => (
               <button

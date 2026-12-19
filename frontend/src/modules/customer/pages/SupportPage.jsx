@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import axiosInstance from '@core/api/axios';
+import { mailHref, telHref } from '@/shared/utils/contactLinks';
 import { getJSON, setJSON, STORAGE_KEYS } from '@core/utils/storage';
 import { useAuth } from '@core/context/AuthContext';
 
@@ -29,7 +30,8 @@ const SupportPage = () => {
         action();
     };
     const supportEmail = settings?.supportEmail || '';
-    const supportEmailShort = supportEmail ? (supportEmail.length > 12 ? supportEmail.slice(0, 12) + '...' : supportEmail) : 'support@...';
+    const phoneHref = telHref(settings?.supportPhone);
+    const emailHref = mailHref(supportEmail);
     const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
     const [ticketLoading, setTicketLoading] = useState(false);
     const [ticketData, setTicketData] = useState({
@@ -109,8 +111,8 @@ const SupportPage = () => {
                         sub="Formal Request"
                         onClick={requireLogin(() => setIsTicketModalOpen(true))}
                     />
-                    <ContactCard icon={Phone} label="Call Us" sub="+91 98765..." />
-                    <ContactCard icon={Mail} label="Email Us" sub={supportEmailShort} />
+                    {phoneHref && <ContactCard icon={Phone} label="Call Us" sub={settings.supportPhone} href={phoneHref} />}
+                    {emailHref && <ContactCard icon={Mail} label="Email Us" sub={supportEmail} href={emailHref} />}
                 </div>
 
                 {/* FAQ Section */}
@@ -247,7 +249,7 @@ const SupportPage = () => {
     );
 };
 
-const ContactCard = ({ icon: Icon, label, sub, to, onClick }) => {
+const ContactCard = ({ icon: Icon, label, sub, to, href, onClick }) => {
     const CardContent = (
         <div
             onClick={onClick}
@@ -256,13 +258,14 @@ const ContactCard = ({ icon: Icon, label, sub, to, onClick }) => {
             <div className="h-10 w-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600 group-hover:text-slate-800 transition-colors">
                 <Icon size={20} />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
                 <h3 className="font-semibold text-slate-800 text-sm whitespace-nowrap">{label}</h3>
-                <p className="text-[12px] text-slate-500 font-medium">{sub}</p>
+                <p className="text-[12px] text-slate-500 font-medium break-words">{sub}</p>
             </div>
         </div>
     );
 
+    if (href) return <a href={href} className="block h-full">{CardContent}</a>;
     return to ? <Link to={to} className="block h-full">{CardContent}</Link> : CardContent;
 };
 

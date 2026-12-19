@@ -640,9 +640,11 @@ const MainLocationHeader = ({
                   >
                     <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center border border-white/25 relative">
                       <ShoppingCart size={15} />
-                      <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10.5px] font-black rounded-full h-3.5 w-3.5 flex items-center justify-center border border-[#042A0F]">
-                        {cartCount > 0 ? cartCount : 3}
-                      </span>
+                      {cartCount > 0 && (
+                        <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10.5px] font-black rounded-full h-3.5 min-w-3.5 px-0.5 flex items-center justify-center border border-[#042A0F]">
+                          {cartCount}
+                        </span>
+                      )}
                     </div>
                     <Translated as="span" text="Cart" className="text-[10.5px] font-black text-slate-300 mt-0.5" />
                   </button>

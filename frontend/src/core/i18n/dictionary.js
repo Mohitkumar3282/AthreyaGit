@@ -37,6 +37,21 @@ export const LANGUAGES = [
 
 export const DICTIONARY = {
   en: {
+    // Home page service cards
+    whatDoYouNeed: "What Do You Need",
+    todayQuestion: "Today?",
+    whatsappOrder: "WhatsApp Order",
+    orderEasilyOnWhatsapp: "Order easily on WhatsApp",
+    orderNow: "Order Now",
+    sendParcel: "Send Parcel",
+    homeToHome: "Home to Home",
+    shopOrder: "Shop Order",
+    yourFavouriteShop: "Your Favourite Shop",
+    cargoToHome: "Cargo to Home",
+    fromCargoOffice: "From Cargo Office",
+    bookRide: "Book Ride",
+    bikeTaxi: "Bike Taxi",
+
     // Common nav (customer)
     home: "Home",
     wallet: "Wallet",
@@ -98,6 +113,21 @@ export const DICTIONARY = {
     loading: "Loading...",
   },
   te: {
+    // Home page service cards
+    whatDoYouNeed: "ఈరోజు మీకు",
+    todayQuestion: "ఏమి కావాలి?",
+    whatsappOrder: "వాట్సాప్ ఆర్డర్",
+    orderEasilyOnWhatsapp: "వాట్సాప్‌లో సులభంగా ఆర్డర్ చేయండి",
+    orderNow: "ఆర్డర్ చేయండి",
+    sendParcel: "పార్సెల్ పంపండి",
+    homeToHome: "ఇంటి నుండి ఇంటికి",
+    shopOrder: "షాప్ ఆర్డర్",
+    yourFavouriteShop: "మీకు ఇష్టమైన షాప్",
+    cargoToHome: "కార్గో నుండి ఇంటికి",
+    fromCargoOffice: "కార్గో ఆఫీస్ నుండి",
+    bookRide: "రైడ్ బుక్ చేయండి",
+    bikeTaxi: "బైక్ టాక్సీ",
+
     home: "హోమ్",
     wallet: "వాలెట్",
     category: "కేటగిరీ",

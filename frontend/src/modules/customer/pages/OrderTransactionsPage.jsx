@@ -3,6 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ArrowUpRight, ArrowDownLeft, ReceiptIndianRupee } from 'lucide-react';
 import { customerApi } from '../services/customerApi';
 
+const getOrderTotal = (order) =>
+    order.pricing?.total ?? order.paymentBreakdown?.grandTotal ?? order.pricing?.payableAmount ?? 0;
+
+const describeOrder = (order) => {
+    const isCod = (order.paymentMode || order.payment?.method || '').toUpperCase() !== 'ONLINE';
+    const paymentStatus = String(order.paymentStatus || '').toUpperCase();
+    const method = isCod ? 'Cash on Delivery' : 'Online';
+    if (paymentStatus === 'REFUNDED') return { title: 'Refund', method, kind: 'refund', sign: '+' };
+    // A cancelled order only took money when it was paid online before.
+    if (order.status === 'cancelled' && (isCod || paymentStatus !== 'PAID')) {
+        return { title: 'Cancelled Order', method: 'Not charged', kind: 'cancelled', sign: '' };
+    }
+    return { title: 'Order Payment', method, kind: 'payment', sign: '-' };
+};
+
 const OrderTransactionsPage = () => {
     const navigate = useNavigate();
     const [orders, setOrders] = useState([]);
@@ -65,18 +80,19 @@ const OrderTransactionsPage = () => {
                     ) : (
                         <div className="divide-y divide-slate-100">
                             {orders.map((order) => {
-                                const isRefund = order.paymentStatus === 'refunded';
-                                const amount = order.totalAmount || order.payableAmount || 0;
+                                const { title, method, kind, sign } = describeOrder(order);
+                                const isRefund = kind === 'refund';
+                                const amount = Number(getOrderTotal(order)).toLocaleString('en-IN');
                                 const createdAt = order.createdAt ? new Date(order.createdAt) : null;
 
                                 return (
                                     <div
                                         key={order._id}
-                                        className="px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                                        className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
                                     >
-                                        <div className="flex items-center gap-4">
+                                        <div className="flex items-center gap-4 min-w-0">
                                             <div
-                                                className={`h-10 w-10 rounded-lg flex items-center justify-center ${
+                                                className={`h-10 w-10 shrink-0 rounded-lg flex items-center justify-center ${
                                                     isRefund
                                                         ? 'bg-amber-50 text-amber-600'
                                                         : 'bg-slate-100 text-slate-700'
@@ -88,18 +104,17 @@ const OrderTransactionsPage = () => {
                                                     <ArrowDownLeft size={19} />
                                                 )}
                                             </div>
-                                            <div>
+                                            <div className="min-w-0">
                                                 <h4 className="font-semibold text-slate-800 text-sm">
-                                                    {isRefund ? 'Refund' : 'Order Payment'}
+                                                    {title}
                                                 </h4>
                                                 <p className="text-[12.5px] text-slate-500">
-                                                    #{order.orderId || order._id?.slice(-8)} •{' '}
-                                                    {order.paymentMethod || 'Online'}
+                                                    #{String(order.orderId || order._id || '').slice(-8).toUpperCase()} • {method}
                                                 </p>
                                                 {createdAt && (
                                                     <p className="text-[12.5px] text-slate-500 mt-0.5">
-                                                        {createdAt.toLocaleDateString()},{' '}
-                                                        {createdAt.toLocaleTimeString([], {
+                                                        {createdAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })},{' '}
+                                                        {createdAt.toLocaleTimeString('en-IN', {
                                                             hour: '2-digit',
                                                             minute: '2-digit',
                                                         })}
@@ -108,11 +123,15 @@ const OrderTransactionsPage = () => {
                                             </div>
                                         </div>
                                         <div
-                                            className={`text-sm font-semibold ${
-                                                isRefund ? 'text-amber-600' : 'text-slate-900'
+                                            className={`shrink-0 whitespace-nowrap text-sm font-semibold ${
+                                                isRefund
+                                                    ? 'text-amber-600'
+                                                    : kind === 'cancelled'
+                                                        ? 'text-slate-400 line-through'
+                                                        : 'text-slate-900'
                                             }`}
                                         >
-                                            {isRefund ? '+' : '-'}₹{amount}
+                                            {`${sign}₹${amount}`}
                                         </div>
                                     </div>
                                 );

@@ -7,10 +7,9 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from "recharts";
-import { TrendingUp, ArrowUpRight, Download } from "lucide-react";
+import { TrendingUp, ArrowUpRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import Button from "@/shared/components/ui/Button";
 import Card from "@/shared/components/ui/Card";
 import { deliveryApi } from "../services/deliveryApi";
 
@@ -23,6 +22,13 @@ const resolveTipAmount = (txn) =>
       txn?.order?.pricing?.tip ??
       0,
   );
+
+// `date` can be a ready text ("12 Dec") or a raw ISO time.
+const formatTxnDate = ({ date, createdAt }) => {
+  const time = new Date(createdAt || date);
+  if (Number.isNaN(time.getTime())) return date || "";
+  return time.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};
 
 const EarningsPage = () => {
   const [activeTab, setActiveTab] = useState("weekly");
@@ -86,9 +92,6 @@ const EarningsPage = () => {
       <div className="bg-white shadow-sm p-6 sticky top-0 z-30">
         <div className="flex justify-between items-center mb-4">
           <h1 className="ds-h2 text-gray-900">My Earnings</h1>
-          <Button variant="ghost" size="icon">
-            <Download size={20} className="text-gray-600" />
-          </Button>
         </div>
 
         <div className="flex bg-gray-100 p-1 rounded-xl">
@@ -192,9 +195,6 @@ const EarningsPage = () => {
           <Card className="overflow-hidden bg-white border border-gray-100 shadow-sm rounded-3xl">
             <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/60">
               <h3 className="font-black text-slate-900 text-[16px] uppercase tracking-wider">Recent Earnings</h3>
-              <Button variant="link" className="text-primary text-[14px] font-bold h-auto p-0">
-                View All
-              </Button>
             </div>
             <div className="divide-y divide-gray-100">
               {Array.isArray(earningsData.recentTransactions) && earningsData.recentTransactions.length > 0 ? (
@@ -216,11 +216,7 @@ const EarningsPage = () => {
                       <div>
                         <p className="font-bold text-gray-900">{txn.type}</p>
                         <p className="text-[14px] text-gray-700">
-                          {txn.date ||
-                            new Date(txn.createdAt).toLocaleDateString("en-IN", {
-                              day: "numeric",
-                              month: "short",
-                            })}{" "}
+                          {formatTxnDate(txn)}{" "}
                           {DOT}{" "}
                           {txn.id ||
                             (txn._id ? txn._id.toString().slice(-6).toUpperCase() : "N/A")}

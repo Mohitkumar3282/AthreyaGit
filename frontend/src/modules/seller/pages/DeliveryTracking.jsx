@@ -69,7 +69,7 @@ const DeliveryTracking = () => {
           let uiStatus = "Active";
           if (order.status === 'delivered') uiStatus = "Delivered";
           else if (order.status === 'out_for_delivery') uiStatus = "On the Way";
-          else uiStatus = "Picked Up";
+          else uiStatus = "At Store";
 
           return {
             id: order._id,
@@ -79,13 +79,13 @@ const DeliveryTracking = () => {
               name: order.deliveryBoy.name,
               phone: order.deliveryBoy.phone,
               avatar: order.deliveryBoy.name?.charAt(0) || "?",
-              image: order.deliveryBoy.image || "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100&h=100&fit=crop",
-              rating: order.deliveryBoy.rating || 4.5,
+              image: order.deliveryBoy.image || "",
+              rating: Number(order.deliveryBoy.rating) || 0,
             } : {
               name: "Not Assigned",
-              phone: "N/A",
+              phone: "",
               avatar: "?",
-              image: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100&h=100&fit=crop",
+              image: "",
               rating: 0,
             },
             location: order.status === 'delivered' && order.updatedAt
@@ -152,7 +152,7 @@ const DeliveryTracking = () => {
       },
       {
         label: "At Store",
-        value: deliveries.filter((d) => d.status === "Picked Up").length,
+        value: deliveries.filter((d) => d.status === "At Store").length,
         icon: HiOutlineMapPin,
         color: "text-amber-600",
         bg: "bg-amber-50",
@@ -172,7 +172,7 @@ const DeliveryTracking = () => {
     switch (status) {
       case "On the Way":
         return "info";
-      case "Picked Up":
+      case "At Store":
         return "warning";
       case "Delivered":
         return "success";
@@ -245,7 +245,7 @@ const DeliveryTracking = () => {
           </div>
 
           <BlurFade delay={0.3}>
-            <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden rounded-lg bg-white">
+            <Card className="border-none shadow-xl ring-1 ring-slate-100 overflow-hidden rounded-lg bg-white" contentClassName="p-0 sm:p-5">
               {/* Tabs & Search */}
               <div className="border-b border-slate-100 bg-slate-50/30">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between px-4">
@@ -301,31 +301,39 @@ const DeliveryTracking = () => {
                         <div className="lg:w-48 p-2 bg-slate-50/50 rounded-lg border border-transparent group-hover:bg-primary/[0.02] group-hover:border-primary/5 transition-all min-w-0">
                           <div className="flex items-center gap-2.5">
                             <div className="relative shrink-0">
-                              <div className="h-10 w-10 rounded-md overflow-hidden ring-2 ring-white shadow-sm">
-                                <img
-                                  src={dlv.deliveryBoy.image}
-                                  alt={dlv.deliveryBoy.name}
-                                  className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
-                                />
+                              <div className="h-10 w-10 rounded-md overflow-hidden ring-2 ring-white shadow-sm bg-slate-200 flex items-center justify-center text-sm font-black text-slate-600">
+                                {dlv.deliveryBoy.image ? (
+                                  <img
+                                    src={dlv.deliveryBoy.image}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  dlv.deliveryBoy.avatar
+                                )}
                               </div>
-                              <div className="absolute -bottom-1 -right-1 h-3.5 w-3.5 bg-brand-500 rounded-sm border-[1px] border-white flex items-center justify-center text-white text-[7px] font-black shadow-sm">
-                                {dlv.deliveryBoy.rating}
-                              </div>
+                              {dlv.deliveryBoy.rating > 0 && (
+                                <div className="absolute -bottom-1 -right-1 h-3.5 min-w-3.5 px-0.5 bg-brand-500 rounded-sm border-[1px] border-white flex items-center justify-center text-white text-[7px] font-black shadow-sm">
+                                  {dlv.deliveryBoy.rating.toFixed(1)}
+                                </div>
+                              )}
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-[8px] font-black text-primary uppercase tracking-[0.1em] mb-0.5">
                                 Partner
                               </p>
-                              <h3 className="text-xs font-black text-slate-900 leading-none truncate">
+                              <h3 className="text-xs font-black text-slate-900 leading-snug truncate">
                                 {dlv.deliveryBoy.name}
                               </h3>
-                              <a
-                                href={`tel:${dlv.deliveryBoy.phone}`}
-                                className="inline-flex items-center gap-1 mt-1 text-[9px] font-bold text-slate-500 hover:text-primary transition-colors"
-                              >
-                                <HiOutlinePhone className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">{dlv.deliveryBoy.phone}</span>
-                              </a>
+                              {dlv.deliveryBoy.phone && (
+                                <a
+                                  href={`tel:${dlv.deliveryBoy.phone}`}
+                                  className="inline-flex items-center gap-1 mt-1 text-xs font-bold text-primary"
+                                >
+                                  <HiOutlinePhone className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{dlv.deliveryBoy.phone}</span>
+                                </a>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -335,12 +343,12 @@ const DeliveryTracking = () => {
                           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 mb-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2 mb-0.5">
-                                <span className="text-[10px] font-black text-slate-900 tracking-tight">
+                                <span className="text-xs font-black text-slate-900 tracking-tight break-all">
                                   #{dlv.orderId}
                                 </span>
                                 <Badge
                                   variant={getStatusVariant(dlv.status)}
-                                  className="text-[7px] font-black px-1.5 py-0 rounded-full uppercase tracking-widest shrink-0"
+                                  className="text-[10px] font-black px-1.5 py-0 rounded-full uppercase tracking-widest shrink-0"
                                 >
                                   {dlv.status}
                                 </Badge>
@@ -357,19 +365,13 @@ const DeliveryTracking = () => {
                           </div>
 
                           <div className="bg-slate-50/30 px-3 py-1.5 rounded-md border border-slate-100/30 min-w-0">
-                            <p className="text-[10px] font-bold text-slate-600 leading-tight truncate">
+                            <p className="text-xs font-semibold text-slate-600 leading-snug">
                               <HiOutlineMapPin className="inline h-2.5 w-2.5 text-primary mr-1 -mt-0.5" />
                               {dlv.address}
                             </p>
                           </div>
                         </div>
 
-                        {/* Action Button Section */}
-                        <div className="lg:w-16 flex items-center justify-center p-2 sm:p-3 shrink-0">
-                          <button className="h-10 w-10 lg:h-full lg:w-full bg-slate-900 group-hover:bg-primary rounded-lg lg:rounded-r-lg lg:rounded-l-none flex items-center justify-center text-white transition-all duration-500 shadow-xl shadow-slate-900/10 hover:shadow-primary/30">
-                            <HiOutlineTruck className="h-4 w-4 group-hover:scale-125 transition-transform" />
-                          </button>
-                        </div>
                       </div>
                     </motion.div>
                   ))}

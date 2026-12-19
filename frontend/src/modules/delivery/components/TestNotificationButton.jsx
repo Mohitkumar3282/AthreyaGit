@@ -32,7 +32,9 @@ const TestNotificationButton = () => {
     if (busy) return;
     setBusy(true);
     try {
-      await ensureFcmTokenRegistered({ role: "delivery", platform: "web" });
+      // Inside the rider app the app itself saves the phone for notifications,
+      // and this web step can fail there. The server still knows the phone.
+      await ensureFcmTokenRegistered({ role: "delivery", platform: "web" }).catch(() => null);
       const res = await deliveryApi.sendTestPush(DELAY_SECONDS);
       toast.info("Press the Home button now", {
         id: TOAST_ID,

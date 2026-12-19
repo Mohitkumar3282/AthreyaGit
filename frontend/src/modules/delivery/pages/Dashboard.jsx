@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import {
   Bell,
   Star,
-  TrendingUp,
   Package,
   MapPin,
   CheckCircle,
@@ -341,9 +340,6 @@ const Dashboard = () => {
             <span className="text-2xl font-bold text-gray-600 mr-1">₹</span>
             <span className="text-4xl font-extrabold text-gray-900 tracking-tight">
               {earnings.today}
-            </span>
-            <span className="ml-3 text-brand-600 text-[14px] font-bold flex items-center bg-brand-50 border border-brand-100 px-2 py-1 rounded-full">
-              <TrendingUp size={12} className="mr-1" /> +12%
             </span>
           </div>
 

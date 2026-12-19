@@ -108,7 +108,7 @@ const OrderProgressTracker = ({
                   }`}
                 >
                   {isCompleted ? (
-                    <CheckCircle size={24} className="fill-current" />
+                    <CheckCircle size={24} />
                   ) : isActive ? (
                     <div className="animate-spin">
                       <Icon size={22} />

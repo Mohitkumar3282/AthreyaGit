@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { deliveryApi } from "../services/deliveryApi";
+import { useSlideKnob } from "../utils/useSlideKnob";
 import {
   getCachedDeliveryPartnerLocation,
   saveDeliveryPartnerLocation,
@@ -82,6 +83,7 @@ const DeliverySlideButton = ({
 }) => {
   const [isSlideComplete, setIsSlideComplete] = useState(false);
   const [dragX, setDragX] = useState(0);
+  const knobX = useSlideKnob(isSlideComplete, dragX);
   const [isLoading, setIsLoading] = useState(false);
 
   // Reset slide state when orderId changes
@@ -232,10 +234,9 @@ const DeliverySlideButton = ({
             setDragX(0);
           }
         }}
-        animate={{ x: isSlideComplete ? 280 : 0 }}
         whileHover={{ scale: isLoading ? 1 : 1.05 }}
         whileTap={{ scale: isLoading ? 1 : 0.95 }}
-        style={{ pointerEvents: isLoading ? "none" : "auto" }}>
+        style={{ x: knobX, pointerEvents: isLoading ? "none" : "auto" }}>
         <ChevronRight className="text-white" size={24} />
       </motion.div>
     </div>

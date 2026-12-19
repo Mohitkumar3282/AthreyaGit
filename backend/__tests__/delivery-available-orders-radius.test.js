@@ -29,3 +29,8 @@ test("the rider's order list shows orders up to 10 km away, like the alert", () 
   );
   expect(list.map((o) => o.orderId)).toEqual(["S8", "H8"]);
 });
+
+test("an order the rider was alerted about stays in the list, whatever the distance", () => {
+  const list = filterV2OrdersByRadius([shopOrder("S12", 0.108), homeOrder("H12", 0.108)], riderAt, ["H12"]);
+  expect(list.map((o) => o.orderId)).toEqual(["H12"]);
+});

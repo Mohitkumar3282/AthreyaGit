@@ -21,27 +21,28 @@ const Pagination = ({
     const end = Math.min(page * pageSize, total);
 
     return (
-        // Phones: "Showing x-y of n" on its own line, controls below it.
-        <div className={cn("flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4", compact && "sm:gap-2", className)}>
-            <p className="ds-caption text-gray-500 text-center sm:text-left">
+        // Phones: "Showing x-y of n" + page size on one line, Prev / Next below it.
+        <div className={cn("flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap sm:gap-4", compact && "sm:gap-2", className)}>
+            <p className="ds-caption text-gray-500 sm:mr-auto">
                 Showing <span className="font-semibold text-gray-900">{start}-{end}</span> of {total}
             </p>
-            <div className="flex items-center justify-between gap-2 sm:justify-end">
-                {onPageSizeChange && (
-                    <select
-                        value={pageSize}
-                        onChange={(e) => onPageSizeChange(Number(e.target.value))}
-                        disabled={loading}
-                        className={cn(
-                            "rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-gray-600",
-                            "focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-50 cursor-pointer"
-                        )}
-                    >
-                        {PAGE_SIZE_OPTIONS.map((size) => (
-                            <option key={size} value={size}>{size}</option>
-                        ))}
-                    </select>
-                )}
+            {onPageSizeChange && (
+                <select
+                    value={pageSize}
+                    onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                    disabled={loading}
+                    aria-label="Rows per page"
+                    className={cn(
+                        "rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-gray-600",
+                        "focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-50 cursor-pointer"
+                    )}
+                >
+                    {PAGE_SIZE_OPTIONS.map((size) => (
+                        <option key={size} value={size}>{size}</option>
+                    ))}
+                </select>
+            )}
+            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
                 <button
                     disabled={page <= 1 || loading}
                     onClick={() => onPageChange(page - 1)}
