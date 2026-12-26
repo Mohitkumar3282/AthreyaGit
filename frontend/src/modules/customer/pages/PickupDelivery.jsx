@@ -24,6 +24,9 @@ import { useSettings } from "@core/context/SettingsContext";
 import { useAuth } from "@core/context/AuthContext";
 import Card from "@/shared/components/ui/Card";
 import MapPicker from "@/shared/components/MapPicker";
+import BookRideFlow from "../components/express/BookRideFlow";
+import ShopOrderFlow from "../components/express/ShopOrderFlow";
+import SendParcelFlow from "../components/express/SendParcelFlow";
 import Translated from "@shared/components/Translated";
 import "./PickupDelivery.css";
 
@@ -1368,6 +1371,46 @@ const PickupDelivery = () => {
       setSubmitting(false);
     }
   };
+
+  if (activeTab === "rider_delivery") {
+    return (
+      <BookRideFlow
+        navigate={navigate}
+        currentLocation={currentLocation}
+        refreshLocation={refreshLocation}
+        settings={settings}
+        user={user}
+        allAddresses={allAddresses}
+      />
+    );
+  }
+
+  if (activeTab === "shop_to_home") {
+    return (
+      <ShopOrderFlow
+        navigate={navigate}
+        shops={shops}
+        loadingShops={loadingShops}
+        allAddresses={allAddresses}
+        currentLocation={currentLocation}
+        settings={settings}
+        user={user}
+      />
+    );
+  }
+
+  if (activeTab === "home_to_home") {
+    return (
+      <SendParcelFlow
+        navigate={navigate}
+        currentLocation={currentLocation}
+        refreshLocation={refreshLocation}
+        settings={settings}
+        user={user}
+        allAddresses={allAddresses}
+      />
+    );
+  }
 
   return (
     <div className="express-booking-page max-w-xl mx-auto p-3.5 sm:p-4 pb-6 min-h-screen font-sans">

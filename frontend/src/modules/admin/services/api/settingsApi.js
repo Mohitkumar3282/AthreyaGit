@@ -20,8 +20,9 @@ export const adminSettingsApi = {
     getCoinTransactions: (params) =>
         axiosInstance.get('/admin/coins/transactions', { params }),
 
-    // Centralized settings (public GET, admin PUT)
+    // Centralized settings (public GET, admin GET/PUT)
     getSettings: () => axiosInstance.get('/settings'),
+    getAdminSettings: () => axiosInstance.get('/settings/admin'),
     updateSettings: (data) => axiosInstance.put('/settings', data),
     uploadSettingsImage: (formData, type = 'logo') =>
         axiosInstance.post(`/settings/upload?type=${type}`, formData),

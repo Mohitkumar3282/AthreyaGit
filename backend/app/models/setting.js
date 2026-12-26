@@ -173,6 +173,14 @@ const settingSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        adminOrderSmsEnabled: {
+            type: Boolean,
+            default: true,
+        },
+        adminOrderSmsNumber: {
+            type: String,
+            default: "",
+        },
 
         /**
          * Dynamic delivery-time estimation coefficients.
