@@ -1,5 +1,6 @@
 import { getOrderTypeLabel } from "../utils/orderTypeLabel.js";
 import { sellerToNotify } from "../utils/sellerToNotify.js";
+import { notifyAdminNewOrderSms } from "../services/adminOrderSmsService.js";
 import Order from "../models/order.js";
 import Cart from "../models/cart.js";
 import Product from "../models/product.js";
@@ -553,6 +554,16 @@ export const placeCustomPickupOrder = async (req, res) => {
     });
 
     await orderObj.save();
+
+    // Immediately alert Admin by SMS for all Express orders regardless of
+    // payment mode or seller acceptance.
+    void notifyAdminNewOrderSms(orderObj).catch((error) => {
+      logger.warn("notifyAdminNewOrderSms failed", {
+        scope: "placeCustomPickupOrder",
+        orderId: orderObj.orderId,
+        error: error.message,
+      });
+    });
 
     await afterPlaceOrderV2(orderObj);
 

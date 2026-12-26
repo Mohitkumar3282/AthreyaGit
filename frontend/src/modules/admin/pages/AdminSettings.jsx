@@ -84,6 +84,8 @@ const AdminSettings = () => {
         keywords: [],
         returnDeliveryCommission: 0,
         lowStockAlertsEnabled: true,
+        adminOrderSmsEnabled: true,
+        adminOrderSmsNumber: '',
         productApproval: {
             sellerCreateRequiresApproval: false,
             sellerEditRequiresApproval: false,
@@ -428,7 +430,7 @@ const AdminSettings = () => {
     useEffect(() => {
         const fetchSettings = async () => {
             try {
-                const res = await adminApi.getSettings();
+                const res = await adminApi.getAdminSettings();
                 const data = res.data?.result ?? res.data;
                 if (data) {
                     setSettings(prev => ({
@@ -705,6 +707,46 @@ const AdminSettings = () => {
                                             )}
                                         />
                                     </button>
+                                </div>
+                                <div className="md:col-span-2 rounded-2xl bg-slate-50 border border-slate-200 px-5 py-4 space-y-3">
+                                    <div className="flex items-center justify-between gap-4">
+                                        <div>
+                                            <p className="text-sm font-black text-slate-900">Admin Order Alert SMS</p>
+                                            <p className="text-xs font-bold text-slate-500 mt-1">
+                                                Send a short SMS to the Admin mobile number immediately when any order is placed, regardless of seller acceptance.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={settings.adminOrderSmsEnabled !== false}
+                                            onClick={() => handleInputChange('adminOrderSmsEnabled', settings.adminOrderSmsEnabled === false)}
+                                            className={cn(
+                                                "relative inline-flex h-7 w-14 shrink-0 items-center rounded-full transition-colors duration-200",
+                                                settings.adminOrderSmsEnabled !== false ? "bg-emerald-500" : "bg-slate-300"
+                                            )}
+                                        >
+                                            <span
+                                                className={cn(
+                                                    "inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform duration-200",
+                                                    settings.adminOrderSmsEnabled !== false ? "translate-x-7" : "translate-x-1"
+                                                )}
+                                            />
+                                        </button>
+                                    </div>
+                                    <div className="relative group">
+                                        <Phone className="absolute left-5 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-600" />
+                                        <input
+                                            type="text"
+                                            placeholder="Admin alert mobile number (e.g. 9876543210, comma-separated for multiple)"
+                                            value={settings.adminOrderSmsNumber || ''}
+                                            onChange={(e) => handleInputChange('adminOrderSmsNumber', e.target.value)}
+                                            className="w-full pl-12 pr-5 py-3.5 bg-white border border-slate-200 rounded-2xl text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-brand-500/10 transition-all"
+                                        />
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-slate-500">
+                                        If left blank, falls back to ADMIN_ORDER_SMS_PHONE env, Support Phone, WhatsApp Number, or Admin profile phone.
+                                    </p>
                                 </div>
                                 <div className="md:col-span-2 rounded-2xl bg-slate-50 border border-slate-200 px-5 py-4 flex items-center justify-between gap-4">
                                     <div>

@@ -51,6 +51,8 @@ const ALLOWED_KEYS = [
   "codEnabled",
   "onlineEnabled",
   "lowStockAlertsEnabled",
+  "adminOrderSmsEnabled",
+  "adminOrderSmsNumber",
   "productApproval",
   "dailyNeeds",
   "dailyNeedsCategoryIds",
@@ -137,6 +139,8 @@ const updateSettingsSchema = Joi.object({
   codEnabled: Joi.boolean(),
   onlineEnabled: Joi.boolean(),
   lowStockAlertsEnabled: Joi.boolean(),
+  adminOrderSmsEnabled: Joi.boolean(),
+  adminOrderSmsNumber: Joi.string().allow("").max(100),
   productApproval: Joi.object({
     sellerCreateRequiresApproval: Joi.boolean(),
     sellerEditRequiresApproval: Joi.boolean(),
@@ -286,6 +290,27 @@ export const getPublicSettings = async (req, res) => {
     settings.productApproval = normalizeProductApprovalConfig(settings || {});
 
     return handleResponse(res, 200, "Settings fetched successfully", settings);
+  } catch (error) {
+    return handleResponse(res, 500, error.message);
+  }
+};
+
+export const getAdminSettings = async (req, res) => {
+  try {
+    const tenantId = req.tenantId ?? null;
+    const filter = tenantId
+      ? { tenantId }
+      : { $or: [{ tenantId: null }, { tenantId: { $exists: false } }] };
+
+    let settings = await Setting.findOne(filter).lean();
+    if (!settings) {
+      const created = await Setting.create({ tenantId });
+      settings = created.toObject();
+      await invalidate("cache:platform:settings:*");
+    }
+
+    settings.productApproval = normalizeProductApprovalConfig(settings || {});
+    return handleResponse(res, 200, "Admin settings fetched successfully", settings);
   } catch (error) {
     return handleResponse(res, 500, error.message);
   }

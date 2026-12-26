@@ -54,6 +54,7 @@ import { emitNotificationEvent } from "../modules/notifications/notification.emi
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 import * as logger from "./logger.js";
 import { sellerShareOfOrder } from "./seller/sellerEarningsAmount.js";
+import { notifyAdminNewOrderSms } from "./adminOrderSmsService.js";
 
 const IDEMPOTENCY_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -947,6 +948,14 @@ export async function placeOrderAtomic({
         checkoutGroupId,
         customerId,
         userId: customerId,
+      });
+      // Immediately alert Admin by SMS as soon as the order is placed,
+      // regardless of payment mode or whether the seller accepts it.
+      void notifyAdminNewOrderSms(order).catch((error) => {
+        logger.warn("[placeOrderAtomic] notifyAdminNewOrderSms failed", {
+          orderId: order.orderId,
+          message: error.message,
+        });
       });
       // Ring the shop only when the order is actually waiting for it (COD).
       // Online orders get their NEW_ORDER push from paymentService once the

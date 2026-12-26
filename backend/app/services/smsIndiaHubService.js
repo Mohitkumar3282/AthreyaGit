@@ -101,11 +101,21 @@ function mapSmsIndiaError(code) {
   return error;
 }
 
-export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
+async function dispatchSmsIndiaHub({
+  phone,
+  text,
+  dltTemplateId,
+  peId,
+  senderId,
+  errorLabel = "SMS",
+}) {
   const config = getSmsIndiaConfig();
+  const effectiveSenderId = String(senderId ?? config.senderId ?? "").trim();
+  const effectiveDltTemplateId = String(dltTemplateId ?? "").trim();
+  const effectivePeId = String(peId ?? config.peId ?? "").trim();
   const requiredConfig = {
     apiKey: config.apiKey,
-    senderId: config.senderId,
+    senderId: effectiveSenderId,
     url: config.url,
   };
   const missing = Object.entries(requiredConfig)
@@ -118,53 +128,51 @@ export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
     throw error;
   }
 
-  const text = message || buildMessage(otp);
-
   // Newer SMS India Hub API (/api/mt/SendSMS). Templates added in recent panels
   // are only matched through this endpoint; the legacy pushsms.aspx returns 006.
   let response;
   try {
-  response = isSendSmsApi(config.url)
-    ? await axios.get(config.url, {
-        params: {
-          APIKey: config.apiKey,
-          senderid: config.senderId,
-          channel: config.channel,
-          DCS: "0",
-          flashsms: "0",
-          number: toIndianNumber(phone),
-          text,
-          route: config.route,
-          ...(config.dltTemplateId ? { dlttemplateid: config.dltTemplateId } : {}),
-          ...(config.peId ? { EntityId: config.peId } : {}),
-        },
-        // Encode spaces as %20 (axios defaults to '+').
-        paramsSerializer: { serialize: strictQueryString },
-        timeout: config.timeoutMs,
-      })
-    : await axios.get(config.url, {
-    params: {
-      APIKey: config.apiKey,
-      msisdn: toIndianNumber(phone),
-      sid: config.senderId,
-      msg: text,
-      fl: "0",
-      gwid: config.gatewayId,
-      ...(config.dltTemplateId
-        ? {
-            DLT_TE_ID: config.dltTemplateId,
-            TE_ID: config.dltTemplateId,
-          }
-        : {}),
-      ...(config.peId
-        ? {
-            PE_ID: config.peId,
-            EntityId: config.peId,
-          }
-        : {}),
-    },
-    timeout: config.timeoutMs,
-  });
+    response = isSendSmsApi(config.url)
+      ? await axios.get(config.url, {
+          params: {
+            APIKey: config.apiKey,
+            senderid: effectiveSenderId,
+            channel: config.channel,
+            DCS: "0",
+            flashsms: "0",
+            number: toIndianNumber(phone),
+            text,
+            route: config.route,
+            ...(effectiveDltTemplateId ? { dlttemplateid: effectiveDltTemplateId } : {}),
+            ...(effectivePeId ? { EntityId: effectivePeId } : {}),
+          },
+          // Encode spaces as %20 (axios defaults to '+').
+          paramsSerializer: { serialize: strictQueryString },
+          timeout: config.timeoutMs,
+        })
+      : await axios.get(config.url, {
+          params: {
+            APIKey: config.apiKey,
+            msisdn: toIndianNumber(phone),
+            sid: effectiveSenderId,
+            msg: text,
+            fl: "0",
+            gwid: config.gatewayId,
+            ...(effectiveDltTemplateId
+              ? {
+                  DLT_TE_ID: effectiveDltTemplateId,
+                  TE_ID: effectiveDltTemplateId,
+                }
+              : {}),
+            ...(effectivePeId
+              ? {
+                  PE_ID: effectivePeId,
+                  EntityId: effectivePeId,
+                }
+              : {}),
+          },
+          timeout: config.timeoutMs,
+        });
   } catch (httpError) {
     // The provider could not be reached or answered with an HTTP error
     // (e.g. 404 when its gateway host is down). Don't leak axios' raw
@@ -172,13 +180,14 @@ export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
     // cause and return a clear, retryable message.
     logger.error("SMS India Hub request failed", {
       scope: "sms",
+      label: errorLabel,
       url: config.url,
       httpStatus: httpError.response?.status || null,
       code: httpError.code || null,
       error: httpError.message,
     });
     const error = new Error(
-      "We couldn't send the OTP SMS right now — the SMS service is unavailable. Please try again in a few minutes.",
+      `We couldn't send the ${errorLabel} right now — the SMS service is unavailable. Please try again in a few minutes.`,
     );
     error.statusCode = 503;
     error.code = "SMS_PROVIDER_UNAVAILABLE";
@@ -205,6 +214,37 @@ export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
     providerCode,
     rawResponse: body,
   };
+}
+
+export async function sendSmsIndiaHubOtp({ phone, otp, message }) {
+  const config = getSmsIndiaConfig();
+  return dispatchSmsIndiaHub({
+    phone,
+    text: message || buildMessage(otp),
+    dltTemplateId: config.dltTemplateId,
+    peId: config.peId,
+    senderId: config.senderId,
+    errorLabel: "OTP SMS",
+  });
+}
+
+export async function sendSmsIndiaHubMessage({
+  phone,
+  message,
+  dltTemplateId = "",
+  peId,
+  senderId,
+}) {
+  return dispatchSmsIndiaHub({
+    phone,
+    text: String(message || "").trim(),
+    // Never silently fall back to the OTP template ID — DLT rejects non-OTP
+    // content sent under the OTP template with provider code 006.
+    dltTemplateId: String(dltTemplateId || "").trim(),
+    peId,
+    senderId,
+    errorLabel: "alert SMS",
+  });
 }
 
 export const __testables = {

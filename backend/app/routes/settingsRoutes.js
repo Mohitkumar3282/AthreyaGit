@@ -1,6 +1,11 @@
 import express from "express";
 import multer from "multer";
-import { getPublicSettings, updateSettings, uploadSettingsImage } from "../controller/settingsController.js";
+import {
+  getPublicSettings,
+  getAdminSettings,
+  updateSettings,
+  uploadSettingsImage,
+} from "../controller/settingsController.js";
 import { verifyToken, allowRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -8,6 +13,9 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 // Public: anyone can read settings (frontend, admin pre-fill)
 router.get("/", getPublicSettings);
+
+// Admin only: full settings including private alert numbers
+router.get("/admin", verifyToken, allowRoles("admin"), getAdminSettings);
 
 // Admin only: update settings
 router.put("/", verifyToken, allowRoles("admin"), updateSettings);
