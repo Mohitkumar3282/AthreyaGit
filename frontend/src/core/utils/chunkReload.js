@@ -11,6 +11,7 @@
 
 const RELOAD_KEY = 'chunk-reload-at';
 const MIN_INTERVAL_MS = 15000;
+let reloadPending = false;
 
 const CHUNK_ERROR_PATTERNS = [
   /Failed to fetch dynamically imported module/i,
@@ -32,6 +33,10 @@ export function isChunkLoadError(error) {
  * @returns {boolean} true if a reload was triggered, false if one happened too recently.
  */
 export function reloadForNewVersion() {
+  // The preload listener and the error page can both ask for the same reload.
+  if (reloadPending) return true;
+  if (!navigator.onLine) return false;
+
   let last = 0;
   try {
     last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
@@ -45,16 +50,16 @@ export function reloadForNewVersion() {
   } catch {
     // ignore
   }
+  reloadPending = true;
   window.location.reload();
   return true;
 }
 
 /** Install the global listener Vite dispatches when a lazy import fails. */
 export function installChunkErrorRecovery() {
-  window.addEventListener('vite:preloadError', (event) => {
-    if (reloadForNewVersion()) {
-      // Stop the error from reaching the router error page while we reload.
-      event.preventDefault();
-    }
+  // The error still reaches the router error page, which shows a loader while
+  // this reload happens.
+  window.addEventListener('vite:preloadError', () => {
+    reloadForNewVersion();
   });
 }

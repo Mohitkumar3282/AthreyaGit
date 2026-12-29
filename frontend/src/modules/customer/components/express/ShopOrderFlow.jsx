@@ -484,21 +484,21 @@ const ShopOrderFlow = ({
       </div>
 
       {/* Main Scrollable Body */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-4 pb-4">
+      <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-2 pb-4">
         <div className="max-w-lg mx-auto">
           {/* Header Title */}
-          <div className="flex flex-col items-center text-center mb-5 -mt-2">
+          <div className="flex flex-col items-center text-center mb-5">
             <div className="flex items-center justify-center gap-2.5">
               <ShoppingBag
-                className="h-8 w-8 text-[#16a34a]"
+                className="h-8 w-8 text-[#16a34a] shrink-0"
                 strokeWidth={2.4}
               />
-              <h1 className="text-[28px] sm:text-[30px] font-black tracking-tight text-slate-950 leading-none">
+              <h1 className="text-[28px] sm:text-[30px] font-black tracking-tight text-slate-950 leading-tight">
                 Shop Order
               </h1>
             </div>
             {step === 1 && (
-              <p className="mt-2.5 text-[14.5px] font-medium text-slate-700">
+              <p className="mt-2 text-[14.5px] font-medium text-slate-700">
                 Order from local shops &amp; get it delivered
               </p>
             )}

@@ -52,9 +52,48 @@ function firebaseMessagingSwPlugin() {
   }
 }
 
+// Apps that are already open still request the previous build's hashed chunks,
+// so builds keep them (emptyOutDir: false) and remove them a week after they
+// were replaced.
+const ASSET_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+
+function pruneOldAssetsPlugin() {
+  let assetsDir = ''
+  let listPath = ''
+
+  return {
+    name: 'prune-old-assets',
+    apply: 'build',
+    configResolved(config) {
+      const outDir = path.resolve(config.root, config.build.outDir)
+      assetsDir = path.join(outDir, config.build.assetsDir)
+      listPath = path.join(outDir, 'last-build.json')
+    },
+    writeBundle(_options, bundle) {
+      const current = new Set(Object.keys(bundle).map((file) => path.basename(file)))
+      // Without a list from the last build, treat every file as just replaced.
+      const previous = fs.existsSync(listPath)
+        ? new Set(JSON.parse(fs.readFileSync(listPath, 'utf8')))
+        : null
+      const now = new Date()
+
+      for (const name of fs.readdirSync(assetsDir)) {
+        if (current.has(name)) continue
+        const file = path.join(assetsDir, name)
+        if (!previous || previous.has(name)) {
+          fs.utimesSync(file, now, now)
+        } else if (now - fs.statSync(file).mtimeMs > ASSET_KEEP_MS) {
+          fs.rmSync(file, { recursive: true, force: true })
+        }
+      }
+      fs.writeFileSync(listPath, JSON.stringify([...current]))
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), firebaseMessagingSwPlugin()],
+  plugins: [react(), firebaseMessagingSwPlugin(), pruneOldAssetsPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -66,6 +105,7 @@ export default defineConfig({
   build: {
     minify: 'esbuild',
     sourcemap: false,
+    emptyOutDir: false,
     // These browsers all support ESM + optional chaining natively, so esbuild
     // stops emitting downlevel helpers for syntax the target already has.
     target: ['es2020', 'chrome87', 'safari14', 'firefox78', 'edge88'],

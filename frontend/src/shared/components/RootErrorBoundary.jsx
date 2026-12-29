@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouteError, useNavigate, isRouteErrorResponse } from 'react-router-dom';
 import { ShoppingBag, RefreshCw, Home, AlertCircle } from 'lucide-react';
 import { useSettings } from '@core/context/SettingsContext';
@@ -12,17 +12,48 @@ const RootErrorBoundary = () => {
     const isStaleBuild = isChunkLoadError(error);
     console.error('Route Error:', error);
 
-    // A new version was deployed while this page was open; reload to get it.
+    const [reloadBlocked, setReloadBlocked] = useState(false);
+
+    // A page file failed to load (new deploy or weak network); reload to get it.
     useEffect(() => {
-        if (isStaleBuild) reloadForNewVersion();
+        if (!isStaleBuild) return undefined;
+        // Reloading while offline would leave the browser's own error page.
+        const timer = setTimeout(() => {
+            setReloadBlocked(!navigator.onLine || !reloadForNewVersion());
+        }, 0);
+
+        const retry = () => window.location.reload();
+        window.addEventListener('online', retry);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('online', retry);
+        };
     }, [isStaleBuild]);
+
+    if (isStaleBuild) {
+        return (
+            <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 text-center font-outfit">
+                {reloadBlocked ? (
+                    <>
+                        <p className="text-gray-600 mb-4">Couldn't load this page. Please check your internet connection.</p>
+                        <button
+                            onClick={() => window.location.reload()}
+                            className="bg-primary text-white font-semibold py-3 px-8 rounded-xl"
+                        >
+                            Try Again
+                        </button>
+                    </>
+                ) : (
+                    <div role="status" aria-label="Loading" className="w-10 h-10 rounded-full border-4 border-gray-200 border-t-primary animate-spin" />
+                )}
+            </div>
+        );
+    }
 
     let errorMessage = "An unexpected error occurred.";
     let errorStatus = 500;
 
-    if (isStaleBuild) {
-        errorMessage = "A new version of the app is available. Please tap Refresh Page to update.";
-    } else if (isRouteErrorResponse(error)) {
+    if (isRouteErrorResponse(error)) {
         errorStatus = error.status;
         errorMessage = error.statusText || error.data?.message || errorMessage;
     } else if (error instanceof Error) {
