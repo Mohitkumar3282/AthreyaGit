@@ -4,7 +4,7 @@ import Order from "../models/order.js";
 import Cart from "../models/cart.js";
 import Wishlist from "../models/wishlist.js";
 import PushToken from "../modules/notifications/token.model.js";
-import jwt from "jsonwebtoken";
+import { signAuthToken } from "../utils/authToken.js";
 import handleResponse from "../utils/helper.js";
 import {
     issueCustomerOtp,
@@ -26,12 +26,7 @@ import {
     listWalletTransactions,
 } from "../services/customerWalletService.js";
 
-const generateToken = (customer) =>
-    jwt.sign(
-        { id: customer._id, role: "customer" },
-        process.env.JWT_SECRET,
-        { expiresIn: "7d" }
-    );
+const generateToken = (customer) => signAuthToken(customer._id, "customer");
 
 /* ===============================
    SIGNUP – Send OTP

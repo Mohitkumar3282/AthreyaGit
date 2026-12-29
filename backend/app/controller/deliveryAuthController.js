@@ -1,6 +1,6 @@
 import Delivery from "../models/delivery.js";
 import { deleteRiderAccount } from "../services/accountDeletionService.js";
-import jwt from "jsonwebtoken";
+import { signAuthToken } from "../utils/authToken.js";
 import handleResponse from "../utils/helper.js";
 import { sendSmsIndiaHubOtp } from "../services/smsIndiaHubService.js";
 import { generateOTP, useRealSMS } from "../utils/otp.js";
@@ -10,12 +10,7 @@ import { clearRiderPresence } from "../services/firebaseService.js";
 const OTP_EXPIRY_MS = () =>
     parseInt(process.env.OTP_EXPIRY_MINUTES || "5", 10) * 60 * 1000;
 
-const generateToken = (delivery) =>
-    jwt.sign(
-        { id: delivery._id, role: "delivery" },
-        process.env.JWT_SECRET,
-        { expiresIn: "7d" }
-    );
+const generateToken = (delivery) => signAuthToken(delivery._id, "delivery");
 
 /* ===============================
    SIGNUP – Send OTP

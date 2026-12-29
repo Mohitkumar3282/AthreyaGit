@@ -159,6 +159,8 @@ function createApp() {
       "X-Request-Id",
       "X-Admin-Bootstrap-Secret",
     ],
+    // Lets the app read the daily fresh login (see utils/authToken.js).
+    exposedHeaders: ["X-Renewed-Token"],
   };
 
   // Middleware

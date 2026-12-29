@@ -23,6 +23,10 @@ const ON_ROUTE_TOLERANCE_M = 120;
 const USER_PAN_PAUSE_MS = 30 * 1000;
 // Navigation view: street-level zoom that follows the rider.
 const NAV_ZOOM = 17;
+// Below this zoom Google hides most shop, landmark and street names. The
+// auto-framed view never goes further out; only "Overview" shows the whole route.
+const MIN_LABEL_ZOOM = 15;
+const STREET_ZOOM = 16;
 // Glide the bike between GPS fixes instead of jumping (ms).
 const MARKER_GLIDE_MAX_MS = 1200;
 // Jumps longer than this are not animated (e.g. first real fix after a cached one).
@@ -605,7 +609,7 @@ const DeliveryTrackingMapComponent = ({
     return () => clearTimeout(id);
   }, [following, isNavigate]);
 
-  const fitRouteInView = useCallback(() => {
+  const fitRouteInView = useCallback((wholeRoute = false) => {
     const map = mapRef.current;
     if (!map || !window.google?.maps) return;
     const points = [...(linePath || [])];
@@ -619,6 +623,15 @@ const DeliveryTrackingMapComponent = ({
     points.forEach((p) => bounds.extend(p));
     // Extra top padding leaves room for the address card.
     map.fitBounds(bounds, { top: 110, right: 40, bottom: 48, left: 40 });
+    if (wholeRoute) return;
+    const keepStreetLevel = () => {
+      if ((map.getZoom() ?? 0) >= MIN_LABEL_ZOOM) return;
+      map.panTo(rider || dest);
+      map.setZoom(STREET_ZOOM);
+    };
+    keepStreetLevel();
+    // fitBounds may finish its zoom a moment later.
+    window.google.maps.event.addListenerOnce(map, "idle", keepStreetLevel);
   }, [linePath, rider, dest, focusOnRider500m]);
 
   const fitRouteInViewRef = useRef(fitRouteInView);
@@ -677,7 +690,7 @@ const DeliveryTrackingMapComponent = ({
 
   const showOverview = useCallback(() => {
     setFollowing(false);
-    fitRouteInViewRef.current();
+    fitRouteInViewRef.current(true);
   }, []);
 
   const followingRef = useRef(following);

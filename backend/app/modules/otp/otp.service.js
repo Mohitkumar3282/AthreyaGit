@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import jwt from "jsonwebtoken";
+import { signAuthToken } from "../../utils/authToken.js";
 import OtpSession from "./otp.model.js";
 import Admin from "../../models/admin.js";
 import Seller from "../../models/seller.js";
@@ -121,11 +121,7 @@ async function sendSmsViaSmsIndiaHub({ mobile, otp }) {
 
 function buildToken(account, userType) {
   const config = USER_TYPE_CONFIG[userType];
-  return jwt.sign(
-    { id: account._id, role: config.tokenRole },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
-  );
+  return signAuthToken(account._id, config.tokenRole);
 }
 
 function sanitizeAccount(account) {

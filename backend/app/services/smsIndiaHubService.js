@@ -4,6 +4,29 @@ import { buildMessage, toIndianNumber } from "../utils/smsHelpers.js";
 
 const SMS_INDIA_SUCCESS_CODE = "000";
 
+// Newer SMS India Hub path. Templates added in recent panels only match here.
+const SEND_SMS_PATH = "/api/mt/SendSMS";
+
+/**
+ * SMS_INDIA_HUB_URL may be the full address, or only a host such as the
+ * Cloudflare relay (https://sms-relay.NAME.workers.dev). A bare host gets the
+ * SendSMS path, so the relay never answers "Not found".
+ */
+function resolveSmsUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "http://cloud.smsindiahub.in/vendorsms/pushsms.aspx";
+  try {
+    const parsed = new URL(value);
+    if (parsed.pathname === "/" || parsed.pathname === "") {
+      parsed.pathname = SEND_SMS_PATH;
+      return parsed.toString();
+    }
+  } catch {
+    /* not a full URL: use it as it is */
+  }
+  return value;
+}
+
 function getSmsIndiaConfig() {
   return {
     apiKey: String(process.env.SMS_INDIA_HUB_API_KEY || "").trim(),
@@ -14,11 +37,10 @@ function getSmsIndiaConfig() {
     // Used only by the newer /api/mt/SendSMS endpoint.
     channel: String(process.env.SMS_INDIA_HUB_CHANNEL || "2").trim(),
     route: String(process.env.SMS_INDIA_HUB_ROUTE || "1").trim(),
-    url: String(
-      process.env.SMS_INDIA_HUB_URL ||
-        "http://cloud.smsindiahub.in/vendorsms/pushsms.aspx",
-    ).trim(),
-    timeoutMs: parseInt(process.env.SMS_INDIA_HUB_TIMEOUT_MS || "10000", 10),
+    url: resolveSmsUrl(process.env.SMS_INDIA_HUB_URL),
+    // Through the Cloudflare relay a send can take longer. Never retried
+    // automatically: the customer could get two messages.
+    timeoutMs: parseInt(process.env.SMS_INDIA_HUB_TIMEOUT_MS || "15000", 10),
   };
 }
 
@@ -40,6 +62,12 @@ function parseSmsIndiaResponse(payload) {
   const raw = normalizeProviderPayload(payload);
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
+
+  // "Failed#..." is always a refusal, whatever digits it contains.
+  if (lower.startsWith("failed")) {
+    const failedCode = trimmed.match(/\b(\d{3})\b/)?.[1];
+    return { code: failedCode && failedCode !== SMS_INDIA_SUCCESS_CODE ? failedCode : null, raw };
+  }
 
   const directCode = trimmed.slice(0, 3);
   if (/^\d{3}$/.test(directCode)) {
@@ -249,6 +277,7 @@ export async function sendSmsIndiaHubMessage({
 
 export const __testables = {
   getSmsIndiaConfig,
+  resolveSmsUrl,
   mapSmsIndiaError,
   parseSmsIndiaResponse,
 };

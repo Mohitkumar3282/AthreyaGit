@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import handleResponse from "../utils/helper.js";
 import Seller from "../models/seller.js";
+import { RENEWED_TOKEN_HEADER, renewAuthTokenIfOld } from "../utils/authToken.js";
 
 function extractJwtFromHeaders(req) {
   const authHeader = String(req.headers.authorization || "").trim();
@@ -39,6 +40,10 @@ export const verifyToken = (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     req.user = decoded; // { id, role }
+    // Keep active customers, sellers and riders logged in: hand the app a
+    // fresh login once a day, which it saves in place of the old one.
+    const renewed = renewAuthTokenIfOld(decoded);
+    if (renewed) res.setHeader(RENEWED_TOKEN_HEADER, renewed);
     next();
   } catch (error) {
     return handleResponse(res, 401, "Invalid or expired token");

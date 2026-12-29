@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { resolveApiBaseUrl } from './resolveApiBaseUrl';
-import { getStoredAuthToken } from '@core/utils/authStorage';
+import { getStoredAuthToken, normalizeStoredToken, saveAuthToken } from '@core/utils/authStorage';
 import { getActiveRole, ROLES } from '@core/auth/activeRoleStore';
 import { rawGet, STORAGE_KEYS } from '@core/utils/storage';
 
@@ -108,8 +108,30 @@ axiosInstance.interceptors.request.use(
 );
 
 // Response interceptor for API calls
+// The server sends a fresh login once a day (X-Renewed-Token) so customers,
+// sellers and riders stay logged in until they log out themselves. Save it
+// in place of the login this request used.
+function saveRenewedToken(response) {
+    const renewed = response?.headers?.['x-renewed-token'];
+    if (!renewed || String(renewed).split('.').length !== 3) return;
+    const sent = String(response.config?.headers?.Authorization || '').replace(/^bearer\s+/i, '').trim();
+    if (!sent) return;
+    const key = [...ROLE_STORAGE_KEYS, STORAGE_KEYS.AUTH_LEGACY].find(
+        (k) => normalizeStoredToken(getStoredAuthToken(k, { allowExpired: true })) === sent,
+    );
+    // Logged out (or switched account) while the request was running: keep it that way.
+    if (key) saveAuthToken(key, String(renewed));
+}
+
 axiosInstance.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        try {
+            saveRenewedToken(response);
+        } catch {
+            /* never break a request over this */
+        }
+        return response;
+    },
     async (error) => {
         const originalRequest = error.config;
         if (error.response?.status === 401 && !originalRequest._retry) {

@@ -1,6 +1,6 @@
 import Seller from "../models/seller.js";
 import Admin from "../models/admin.js";
-import jwt from "jsonwebtoken";
+import { signAuthToken } from "../utils/authToken.js";
 import handleResponse from "../utils/helper.js";
 import {
     issueSellerVerificationOtp,
@@ -15,10 +15,7 @@ import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.const
    Utils
 ================================ */
 
-const generateToken = (seller) =>
-    jwt.sign({ id: seller._id, role: "seller" }, process.env.JWT_SECRET, {
-        expiresIn: "7d",
-    });
+const generateToken = (seller) => signAuthToken(seller._id, "seller");
 
 const SELLER_DOCUMENT_FIELDS = {
     tradeLicense: "Trade License",

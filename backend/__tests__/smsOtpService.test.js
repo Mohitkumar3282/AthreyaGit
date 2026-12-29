@@ -177,7 +177,7 @@ describe("sms OTP service", () => {
     expect(mockJwtSign).toHaveBeenCalledWith(
       { id: "customer-1", role: "customer" },
       "test-secret",
-      { expiresIn: "7d" },
+      { expiresIn: "365d" },
     );
     expect(result.verified).toBe(true);
     expect(result.token).toBe("signed-token");

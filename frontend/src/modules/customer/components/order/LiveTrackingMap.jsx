@@ -24,6 +24,11 @@ const containerStyle = {
 };
 const RECENTER_INTERVAL_MS = 15000;
 const RIDER_FOCUS_RADIUS_M = 500;
+// Below this zoom Google hides most shop, landmark and street names, so the
+// map looked empty. When rider + address need more room than this, stay at
+// street level around the rider instead (the customer can pinch out).
+const MIN_LABEL_ZOOM = 15;
+const STREET_ZOOM = 16;
 // After the customer pans the map, stop auto-framing for this long.
 const USER_PAN_PAUSE_MS = 30 * 1000;
 
@@ -216,6 +221,14 @@ const LiveTrackingMap = memo(({
       map.fitBounds(bounds, { top: 90, right: 40, bottom: riderName ? 110 : 40, left: 40 });
       // Rider at the door: don't zoom in to building level.
       if ((map.getZoom?.() ?? 0) > 17) map.setZoom(17);
+      const keepStreetLevel = () => {
+        if ((map.getZoom?.() ?? 0) >= MIN_LABEL_ZOOM) return;
+        map.panTo(rider || target);
+        map.setZoom(STREET_ZOOM);
+      };
+      keepStreetLevel();
+      // fitBounds may finish its zoom a moment later.
+      window.google.maps.event.addListenerOnce(map, "idle", keepStreetLevel);
     } catch (err) {
       console.error("Error fitting bounds:", err);
     }
