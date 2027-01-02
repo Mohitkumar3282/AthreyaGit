@@ -156,6 +156,8 @@ export const getSellerById = async (req, res) => {
     const responseData = {
       ...seller,
       id: String(seller._id),
+      manuallyClosed: seller.manuallyClosed === true,
+      isOpenNow: getShopStatus(seller).isOpen,
       joinedDate,
       walletBalance: seller.walletBalance || 0,
       totalOrders: orderStats.totalOrders,
@@ -209,9 +211,13 @@ export const updateSellerByAdmin = async (req, res) => {
     seller.isOpen = getShopStatus(seller).isOpen;
 
     const updatedSeller = await seller.save();
-    if (updateData.storeTimings !== undefined || updateData.isActive !== undefined) {
-      // Shop lists are cached; refresh them so new hours / activation apply
-      // to customers right away.
+    if (
+      updateData.storeTimings !== undefined ||
+      updateData.isActive !== undefined ||
+      updateData.manuallyClosed !== undefined
+    ) {
+      // Shop lists are cached; refresh them so new hours / activation /
+      // online-offline override apply to customers right away.
       await clearSellerVisibilityCaches();
     }
     return handleResponse(res, 200, "Seller updated successfully by admin", updatedSeller);

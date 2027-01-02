@@ -255,6 +255,8 @@ const orderSchema = new mongoose.Schema(
       distanceKmActual: { type: Number, default: 0 },
       distanceKmRounded: { type: Number, default: 0 },
       snapshots: {
+        isPrimaryDeliverySeller: Boolean,
+        multiShopPickupFeeCharged: Number,
         deliverySettings: { type: Object, default: {} },
         categoryCommissionSettings: { type: Array, default: [] },
         handlingFeeStrategy: { type: String, default: null },

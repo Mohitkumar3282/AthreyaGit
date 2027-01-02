@@ -32,6 +32,18 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@shared/components/ui/Toast';
 
+function deliveryChargeLabel(order) {
+    if (order.isGroupSummary) return 'Delivery and pickup fees';
+    const snapshot = order.paymentBreakdown?.snapshots;
+    if (snapshot?.isPrimaryDeliverySeller === false) return 'Extra shop pickup fee';
+    if (order.checkoutGroupSize > 1) {
+        return snapshot?.isPrimaryDeliverySeller === true
+            ? 'Main delivery fee'
+            : 'Delivery or pickup fee (this shop)';
+    }
+    return 'Delivery fee';
+}
+
 const OrderDetail = () => {
     const { orderId } = useParams();
     const navigate = useNavigate();
@@ -376,7 +388,7 @@ const OrderDetail = () => {
                                 <span className="text-sm font-black text-slate-700">₹{order.pricing?.subtotal || 0}</span>
                             </div>
                             <div className="flex items-center justify-between w-full max-w-[240px]">
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Delivery Fee</span>
+                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{deliveryChargeLabel(order)}</span>
                                 <span className="text-sm font-bold text-brand-600">₹{order.pricing?.deliveryFee || 0}</span>
                             </div>
                             <div className="h-px w-full max-w-[240px] bg-slate-200 my-2" />
@@ -944,7 +956,7 @@ const OrderDetail = () => {
                                             <td align="right" style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>₹{order.pricing?.subtotal || 0}</td>
                                         </tr>
                                         <tr>
-                                            <td align="left" style={{ fontSize: "12px", color: "#64748b", fontWeight: "700" }}>Logistics Cost</td>
+                                            <td align="left" style={{ fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{deliveryChargeLabel(order)}</td>
                                             <td align="right" style={{ fontSize: "13px", fontWeight: "800", color: "#2563eb" }}>+ ₹{order.pricing?.deliveryFee || 0}</td>
                                         </tr>
                                         <tr>

@@ -13,6 +13,10 @@ import { jest } from "@jest/globals";
  * rupee basket at shop 2 pay 30 + 5 = 35 delivery, not 60.
  */
 
+jest.unstable_mockModule("../app/models/seller.js", () => ({
+  default: { findById: jest.fn(() => createQueryChain({})) },
+}));
+
 const mockProductFind = jest.fn();
 const mockCategoryFind = jest.fn();
 const mockGetOrCreateFinanceSettings = jest.fn();
@@ -111,7 +115,7 @@ async function priceBasket(shops, settingsOverride = {}) {
 
   return buildCheckoutPricingSnapshot({
     orderItems: shops.map((_, i) => ({ product: `p${i + 1}`, quantity: 1 })),
-    address: {}, // no coords -> distance 0 for every seller, no Seller lookup
+    address: {}, // no coords -> distance 0 for every seller
     session: null,
   });
 }

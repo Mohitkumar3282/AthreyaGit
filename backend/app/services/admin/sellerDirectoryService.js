@@ -415,6 +415,7 @@ export async function getActiveSellersData({
       phone: seller.phone || "",
       category: seller.category || "General",
       storeTimings: seller.storeTimings || "",
+      manuallyClosed: seller.manuallyClosed === true,
       isOpenNow: getShopStatus(seller).isOpen,
       commission: {
         mode: seller.commission?.mode || "default",

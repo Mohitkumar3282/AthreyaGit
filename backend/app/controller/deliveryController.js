@@ -236,7 +236,10 @@ export const getMyDeliveryOrders = async (req, res) => {
         const { status } = req.query;
         const normalized = (status || "all").toLowerCase();
 
-        const assignedToPartner = await buildAssignedToPartnerFilter(deliveryBoyId);
+        // Historical winners and return riders belong in history only.
+        const assignedToPartner = normalized === "active"
+            ? { deliveryBoy: deliveryBoyId }
+            : await buildAssignedToPartnerFilter(deliveryBoyId);
 
         /** v2 orders use workflowStatus; legacy uses status — both must be respected. */
         let query;
@@ -270,6 +273,13 @@ export const getMyDeliveryOrders = async (req, res) => {
             query = {
                 $and: [
                     assignedToPartner,
+                    // Either status field can finish an order during a legacy update.
+                    {
+                        status: { $nin: ["delivered", "cancelled"] },
+                        workflowStatus: { $nin: [WORKFLOW_STATUS.DELIVERED, WORKFLOW_STATUS.CANCELLED] },
+                        deliveredAt: null,
+                        delivered_at: null,
+                    },
                     {
                         $or: [
                             {

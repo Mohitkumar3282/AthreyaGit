@@ -125,6 +125,17 @@ const SellerDetail = () => {
         }
     };
 
+    const handleToggleOnline = async () => {
+        try {
+            const goOnline = seller.manuallyClosed === true;
+            await adminApi.updateSeller(id, { manuallyClosed: !goOnline });
+            setSeller(prev => ({ ...prev, manuallyClosed: !goOnline, isOpenNow: goOnline }));
+            showToast(goOnline ? 'Store switched Online — visible to customers' : 'Store switched Offline — hidden from customers', 'success');
+        } catch (error) {
+            showToast('Failed to update online/offline status', 'error');
+        }
+    };
+
     if (isLoading) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
@@ -423,23 +434,52 @@ const SellerDetail = () => {
 
                                 <div>
                                     <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Merchant Operations Status</h4>
-                                    <div className="flex items-center justify-between p-5 bg-slate-50 border border-slate-200/60 rounded-2xl">
-                                        <div className="space-y-1">
-                                            <p className="text-xs font-black text-slate-900 uppercase tracking-wider">Visibility & Activation Status</p>
-                                            <p className="text-xs text-slate-500 font-bold">Temporarily suspend or restore this seller within the marketplace.</p>
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between p-5 bg-slate-50 border border-slate-200/60 rounded-2xl">
+                                            <div className="space-y-1">
+                                                <p className="text-xs font-black text-slate-900 uppercase tracking-wider">Visibility & Activation Status</p>
+                                                <p className="text-xs text-slate-500 font-bold">Temporarily suspend or restore this seller within the marketplace.</p>
+                                            </div>
+                                            <button
+                                                onClick={handleToggleActive}
+                                                className={cn(
+                                                    "w-12 h-6 rounded-full transition-colors relative shrink-0",
+                                                    seller.isActive ? "bg-slate-900" : "bg-slate-300"
+                                                )}
+                                            >
+                                                <span className={cn(
+                                                    "w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform",
+                                                    seller.isActive ? "left-6.5" : "left-0.5"
+                                                )} />
+                                            </button>
                                         </div>
-                                        <button
-                                            onClick={handleToggleActive}
-                                            className={cn(
-                                                "w-12 h-6 rounded-full transition-colors relative",
-                                                seller.isActive ? "bg-slate-900" : "bg-slate-300"
-                                            )}
-                                        >
-                                            <span className={cn(
-                                                "w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform",
-                                                seller.isActive ? "left-6.5" : "left-0.5"
-                                            )} />
-                                        </button>
+                                        <div className={cn(
+                                            "flex items-center justify-between p-5 border rounded-2xl",
+                                            seller.manuallyClosed ? "bg-rose-50/70 border-rose-200" : "bg-emerald-50/50 border-emerald-200"
+                                        )}>
+                                            <div className="space-y-1">
+                                                <p className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                                                    Seller Online / Offline Override
+                                                </p>
+                                                <p className="text-xs text-slate-600 font-bold">
+                                                    {seller.manuallyClosed
+                                                        ? "Currently switched Offline by seller — hidden from customers even during open hours."
+                                                        : "Online — follows configured store timings automatically."}
+                                                </p>
+                                            </div>
+                                            <button
+                                                onClick={handleToggleOnline}
+                                                className={cn(
+                                                    "w-12 h-6 rounded-full transition-colors relative shrink-0",
+                                                    seller.manuallyClosed ? "bg-rose-500" : "bg-emerald-600"
+                                                )}
+                                            >
+                                                <span className={cn(
+                                                    "w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform",
+                                                    seller.manuallyClosed ? "left-0.5" : "left-6.5"
+                                                )} />
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 

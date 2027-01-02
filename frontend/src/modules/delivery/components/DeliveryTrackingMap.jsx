@@ -143,18 +143,29 @@ function destinationInfoForPhase(order, phase) {
   return { title: "Deliver to customer", name: customer.name, address: customerAddress };
 }
 
-/** Index of the path vertex nearest to `point`, and its distance in meters. */
+// Project onto each road segment so a long stretch cannot skip its next turn.
 function nearestPathIndex(path, point) {
-  let best = -1;
-  let bestDist = Infinity;
-  for (let i = 0; i < path.length; i += 1) {
-    const d = distanceMeters({ lat: path[i].lat(), lng: path[i].lng() }, point);
-    if (d != null && d < bestDist) {
-      bestDist = d;
-      best = i;
+  const scale = Math.cos(point.lat * Math.PI / 180);
+  let index = -1;
+  let distance = Infinity;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i], b = path[i + 1];
+    const dx = (b.lng() - a.lng()) * scale;
+    const dy = b.lat() - a.lat();
+    const lengthSq = dx * dx + dy * dy;
+    if (!lengthSq) continue;
+    const dot = (point.lng - a.lng()) * scale * dx + (point.lat - a.lat()) * dy;
+    const t = Math.max(0, Math.min(1, dot / lengthSq));
+    const d = distanceMeters({
+      lat: a.lat() + t * dy,
+      lng: a.lng() + t * (b.lng() - a.lng()),
+    }, point);
+    if (d != null && d <= distance) {
+      distance = d;
+      index = t === 1 ? i + 1 : i;
     }
   }
-  return { index: best, distance: bestDist };
+  return { index, distance };
 }
 
 /**
@@ -400,6 +411,7 @@ const DeliveryTrackingMapComponent = ({
     return destinationTitle ? { ...info, title: destinationTitle } : info;
   }, [order, phase, destinationTitle]);
 
+  const [following, setFollowing] = useState(true);
   // Point the scooter where the rider really faces (see pickRiderFacing).
   const compassHeading = useCompassHeading();
   // Direction set by the rider with the "Turn" button, until they ride off.
@@ -414,13 +426,36 @@ const DeliveryTrackingMapComponent = ({
         travelHeading: gpsMotion.heading,
         manualHeading,
         compassHeading,
-        path: decodedPath,
+        path: linePath,
         rider,
         destination: dest,
       }),
-    [decodedPath, rider, dest, gpsMotion.heading, gpsMotion.moving, manualHeading, compassHeading],
+    [linePath, rider, dest, gpsMotion.heading, gpsMotion.moving, manualHeading, compassHeading],
   );
-  const riderMarkerIcon = useRiderMarkerIcon(isLoaded, riderHeading);
+  // Google image markers stay screen-aligned when the vector camera rotates.
+  // Read the actual camera angle so raster fallback still shows true travel.
+  const [cameraHeading, setCameraHeading] = useState(0);
+  const followHeading = isNavigate && following && Number.isFinite(riderHeading)
+    ? Math.round(riderHeading / 5) * 5 % 360
+    : null;
+  useEffect(() => {
+    if (!mapInstance) return;
+    const sync = () => setCameraHeading(mapInstance.getHeading() ?? 0);
+    const orient = () => {
+      if (followHeading != null && mapInstance.getRenderingType() === "VECTOR") mapInstance.setHeading(followHeading);
+      sync();
+    };
+    const angle = mapInstance.addListener("heading_changed", sync);
+    const renderer = mapInstance.addListener("renderingtype_changed", orient);
+    orient();
+    return () => {
+      angle.remove();
+      renderer.remove();
+    };
+  }, [mapInstance, followHeading]);
+  const riderMarkerIcon = useRiderMarkerIcon(isLoaded,
+    riderHeading == null ? null : (riderHeading - cameraHeading + 360) % 360,
+  );
 
   const customerMarkerIcon = useMemo(() => {
     if (!isLoaded || !window.google?.maps) return undefined;
@@ -554,6 +589,7 @@ const DeliveryTrackingMapComponent = ({
     const startLat = from.lat();
     const startLng = from.lng();
     const anim = { startedAt: now, frame: 0 };
+    const attached = offRouteMeters != null && offRouteMeters <= ON_ROUTE_TOLERANCE_M;
     const step = (t) => {
       const k = Math.min(1, (t - now) / duration);
       const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
@@ -563,11 +599,18 @@ const DeliveryTrackingMapComponent = ({
           startLng + (rider.lng - startLng) * e,
         ),
       );
+      if (attached) {
+        for (const line of [routeOutlineRef.current, routePolylineRef.current]) {
+          const path = line?.getPath();
+          if (path?.getLength()) path.setAt(0, marker.getPosition());
+        }
+      }
       if (k < 1) anim.frame = requestAnimationFrame(step);
     };
     anim.frame = requestAnimationFrame(step);
     markerAnimRef.current = anim;
-  }, [rider, mapInstance]);
+    return () => cancelAnimationFrame(anim.frame);
+  }, [rider, mapInstance, offRouteMeters]);
 
   // Remaining distance along the road (shrinks as the rider moves).
   const remainingMeters = useMemo(() => {
@@ -592,7 +635,7 @@ const DeliveryTrackingMapComponent = ({
   //  - overview: rider + remaining route + destination stay in view; re-fits
   //    when the rider leaves the visible area, and every 15s.
   const userPannedAtRef = useRef(0);
-  const [following, setFollowing] = useState(true);
+
   useEffect(() => {
     if (!mapInstance || !window.google?.maps) return undefined;
     const listener = mapInstance.addListener("dragstart", () => {
@@ -721,11 +764,11 @@ const DeliveryTrackingMapComponent = ({
 
     // Listen for window resize events
     window.addEventListener('resize', handleResize);
-    
+
     // Create a resize observer for the map container
     const mapContainer = map.getDiv()?.parentElement;
     let resizeObserver;
-    
+
     if (mapContainer && window.ResizeObserver) {
       resizeObserver = new ResizeObserver(() => {
         handleResize();
@@ -777,6 +820,10 @@ const DeliveryTrackingMapComponent = ({
         zoom={isNavigate ? NAV_ZOOM : 14}
         onLoad={onMapLoad}
         options={{
+          renderingType: isNavigate ? "VECTOR" : "RASTER",
+          headingInteractionEnabled: false,
+          tiltInteractionEnabled: false,
+          tilt: 0,
           disableDefaultUI: true,
           zoomControl: true,
           gestureHandling: "greedy",
@@ -913,7 +960,7 @@ const DeliveryTrackingMap = memo(DeliveryTrackingMapComponent, (prevProps, nextP
   // Only re-render if these props actually change
   const destPrev = destinationForPhase(prevProps.order, prevProps.phase);
   const destNext = destinationForPhase(nextProps.order, nextProps.phase);
-  
+
   return (
     prevProps.orderId === nextProps.orderId &&
     prevProps.phase === nextProps.phase &&

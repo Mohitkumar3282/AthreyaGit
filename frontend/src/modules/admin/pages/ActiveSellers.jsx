@@ -375,6 +375,29 @@ Type:
     }
   };
 
+  const handleToggleOnline = async () => {
+    if (!selectedSeller) return;
+    const goOnline = selectedSeller.manuallyClosed === true;
+    const actionText = goOnline ? "switch this shop Online" : "switch this shop Offline (hidden from customers)";
+    if (!window.confirm(`Are you sure you want to ${actionText}?`)) return;
+
+    setIsUpdatingStatus(true);
+    try {
+      await adminApi.updateSeller(selectedSeller.id || selectedSeller._id, {
+        manuallyClosed: !goOnline,
+      });
+      toast.success(goOnline ? "Shop is now Online and visible to customers" : "Shop switched Offline");
+      setSelectedSeller((prev) =>
+        prev ? { ...prev, manuallyClosed: !goOnline, isOpenNow: goOnline } : null,
+      );
+      setRefreshTick((val) => val + 1);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to update shop online status");
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
   return (
     <div className="ds-section-spacing animate-in fade-in slide-in-from-bottom-2 duration-700 pb-16">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -611,12 +634,36 @@ Type:
 
                     <td className="px-6 py-4">
                       <div className="flex flex-col gap-2">
-                        <Badge
-                          variant={seller.isActive ? "success" : "default"}
-                          className="w-fit text-[8px] font-black uppercase tracking-widest"
-                        >
-                          {seller.isActive ? "Active" : "Inactive"}
-                        </Badge>
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <Badge
+                            variant={seller.isActive ? "success" : "default"}
+                            className="w-fit text-[8px] font-black uppercase tracking-widest"
+                          >
+                            {seller.isActive ? "Active" : "Inactive"}
+                          </Badge>
+                          {seller.manuallyClosed ? (
+                            <Badge
+                              variant="danger"
+                              className="w-fit text-[8px] font-black uppercase tracking-widest bg-rose-100 text-rose-700 border border-rose-200"
+                            >
+                              Offline (Hidden)
+                            </Badge>
+                          ) : seller.isOpenNow === false ? (
+                            <Badge
+                              variant="default"
+                              className="w-fit text-[8px] font-black uppercase tracking-widest bg-amber-100 text-amber-700 border border-amber-200"
+                            >
+                              Closed (Hours)
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="success"
+                              className="w-fit text-[8px] font-black uppercase tracking-widest bg-emerald-100 text-emerald-700 border border-emerald-200"
+                            >
+                              Online
+                            </Badge>
+                          )}
+                        </div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                           Last order: {seller.lastOrderLabel || "No orders yet"}
                         </span>
@@ -804,6 +851,17 @@ Type:
                         {selectedSeller.isActive ? "Active" : "Inactive"}
                       </Badge>
                       <Badge
+                        variant={selectedSeller.manuallyClosed ? "danger" : "success"}
+                        className={cn(
+                          "text-[8px] font-black uppercase tracking-widest border",
+                          selectedSeller.manuallyClosed
+                            ? "bg-rose-100 text-rose-700 border-rose-200"
+                            : "bg-emerald-100 text-emerald-700 border-emerald-200",
+                        )}
+                      >
+                        {selectedSeller.manuallyClosed ? "Offline (Hidden)" : "Online"}
+                      </Badge>
+                      <Badge
                         variant="primary"
                         className="text-[8px] font-black uppercase tracking-widest"
                       >
@@ -932,7 +990,23 @@ Type:
                     </div>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-end gap-3">
+                  <div className="mt-6 flex items-center justify-end gap-3 flex-wrap">
+                    <button
+                      onClick={handleToggleOnline}
+                      disabled={isUpdatingStatus}
+                      className={cn(
+                        "px-4 py-2.5 border rounded-xl text-xs font-bold transition-all shadow-sm",
+                        selectedSeller.manuallyClosed
+                          ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+                          : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100",
+                      )}
+                    >
+                      {isUpdatingStatus
+                        ? "Updating..."
+                        : selectedSeller.manuallyClosed
+                          ? "Bring Shop Online"
+                          : "Switch Offline"}
+                    </button>
                     <button
                       onClick={handleToggleStatus}
                       disabled={isUpdatingStatus}
